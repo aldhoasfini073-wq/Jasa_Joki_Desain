@@ -1,0 +1,28 @@
+import Icon from './Icon.jsx';
+import { formatRupiah, humanizeEnum } from '../utils/format.js';
+
+const categoryColors = { LOGO: 'peach', POSTER: 'lilac', UI_UX: 'blue', SOSMED: 'pink', SABLON: 'green' };
+
+export default function ServiceCard({ service, studio, onOrder, canOrder }) {
+  const className = categoryColors[service.category] || 'green';
+  return (
+    <article className="service-card">
+      <div className={`service-visual visual-${className}`}>
+        <span className="service-category">{humanizeEnum(service.category)}</span>
+        <div className="visual-art" aria-hidden="true">
+          {service.category === 'SABLON' ? <div className="shirt-art"><span>RK</span></div>
+            : service.category === 'UI_UX' ? <div className="phone-art"><span /><i /><i /><i /></div>
+              : service.category === 'SOSMED' ? <div className="social-art"><span>✳</span><i /><b>01</b></div>
+                : service.category === 'POSTER' ? <div className="poster-art"><span>IDE<br />JADI<br />NYATA</span><i /></div>
+                  : <div className="logo-art"><span>k.</span><i /></div>}
+        </div>
+      </div>
+      <div className="service-info">
+        <div className="service-studio"><span className="studio-mini-mark">✳</span>{studio?.studio_name || 'Studio Lokal'}</div>
+        <h3>{service.service_name}</h3>
+        <div className="service-meta"><span><Icon name="clock" size={14} /> {service.estimated_days} hari</span><span>Mulai dari</span></div>
+        <div className="service-bottom"><strong>{formatRupiah(service.base_price)}</strong><button disabled={!canOrder} onClick={() => onOrder(service)}>{canOrder ? <>Pesan <Icon name="arrow" size={15} /></> : 'Klien saja'}</button></div>
+      </div>
+    </article>
+  );
+}
