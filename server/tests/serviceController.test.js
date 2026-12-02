@@ -140,12 +140,20 @@ test('service creation validates and persists print pricing configuration', asyn
   }, response);
   assert.equal(response.statusCode, 201);
   assert.equal(response.body.print_type, 'POSTER');
-  assert.deepEqual(JSON.parse(insert.values.at(-1)), service.print_pricing);
+  assert.deepEqual(JSON.parse(insert.values.at(-1)), {
+    ...service.print_pricing,
+    print_only_poster_rates: service.print_pricing.poster_rates,
+  });
+  assert.deepEqual(response.body.print_pricing.print_only_poster_rates, service.print_pricing.poster_rates);
 });
 
 test('service editing updates the poster tariff configuration', async () => {
   const oldPricing = {
     poster_rates: {
+      A4: { HVS: 3000, ART_PAPER: 6000 },
+      A3: { HVS: 6000, ART_PAPER: 12000 },
+    },
+    print_only_poster_rates: {
       A4: { HVS: 3000, ART_PAPER: 6000 },
       A3: { HVS: 6000, ART_PAPER: 12000 },
     },
@@ -155,6 +163,10 @@ test('service editing updates the poster tariff configuration', async () => {
     poster_rates: {
       A4: { HVS: 4500, ART_PAPER: 7500 },
       A3: { HVS: 8000, ART_PAPER: 14000 },
+    },
+    print_only_poster_rates: {
+      A4: { HVS: 5000, ART_PAPER: 8500 },
+      A3: { HVS: 9000, ART_PAPER: 15000 },
     },
     design_fee: 25000,
   };
@@ -221,6 +233,7 @@ test('service editing updates the poster tariff configuration', async () => {
     },
   }, response);
   assert.equal(response.body.print_pricing.poster_rates.A4.HVS, 4500);
+  assert.equal(response.body.print_pricing.print_only_poster_rates.A4.HVS, 5000);
   assert.match(update.sql, /print_type = \?, print_pricing = \?/);
   assert.deepEqual(JSON.parse(update.values.at(-2)), nextPricing);
 });

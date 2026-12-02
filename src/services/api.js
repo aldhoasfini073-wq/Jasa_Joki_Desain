@@ -18,11 +18,26 @@ async function request(path, options = {}) {
 
 const json = (value) => JSON.stringify(value);
 
+function orderFormData(data) {
+  const formData = new FormData();
+  for (const [key, value] of Object.entries(data)) {
+    if (value === undefined || value === null || key === 'design_file' && !value) continue;
+    if (key === 'design_file') {
+      formData.append(key, value);
+    } else if (['delivery', 'print_spec'].includes(key) && typeof value === 'object') {
+      formData.append(key, JSON.stringify(value));
+    } else {
+      formData.append(key, String(value));
+    }
+  }
+  return formData;
+}
+
 export const api = {
   getDatabase: () => request('/bootstrap'),
   login: (phone_number) => request('/auth/login', { method: 'POST', body: json({ phone_number }) }),
   updateUserLocation: (userId, location) => request(`/users/${userId}/location`, { method: 'PATCH', body: json({ location }) }),
-  createOrder: (data) => request('/orders', { method: 'POST', body: json(data) }),
+  createOrder: (data) => request('/orders', { method: 'POST', body: orderFormData(data) }),
   addRevision: (orderId, revision_note) => request(`/orders/${orderId}/revisions`, { method: 'POST', body: json({ revision_note }) }),
   updateOrder: (orderId, status) => request(`/orders/${orderId}/status`, { method: 'PATCH', body: json({ status }) }),
   updateRevision: (revisionId, status) => request(`/revisions/${revisionId}/status`, { method: 'PATCH', body: json({ status }) }),

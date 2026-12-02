@@ -1,5 +1,5 @@
 import { assertEnum, ENUMS } from '../utils/enums.js';
-import { distanceInKm, estimateDeliveryFee } from '../utils/geo.js';
+import { calculateDeliveryQuote } from '../utils/geo.js';
 import {
   HttpError,
   parseDate,
@@ -8,12 +8,15 @@ import {
 } from '../utils/http.js';
 import { decodeGeometry, pointToWkt } from '../utils/geometry.js';
 import { calculatePrintOrder, createPrintBrief, parsePrintPricing } from '../utils/printPricing.js';
+import { removeClientDesign, saveClientDesign } from '../utils/clientDesignFiles.js';
 
 const orderSelect = `SELECT orders.order_id, orders.client_id, orders.service_id, orders.brief,
   orders.quantity, orders.deadline, orders.total_price, orders.status, orders.created_at,
   services.studio_id, services.designer_id, services.service_name, services.category,
   services.base_price, services.estimated_days, services.print_type, services.print_pricing,
   studios.studio_name,
+  ST_AsGeoJSON(studios.location) AS studio_location_geojson,
+  ST_AsGeoJSON(studios.service_area) AS studio_service_area_geojson,
   clients.full_name AS client_name,
   pay.payment_id AS payment_payment_id, pay.amount AS payment_amount,
   pay.method AS payment_method, pay.payment_status AS payment_status, pay.paid_at AS payment_paid_at,
@@ -35,12 +38,19 @@ const orderSelect = `SELECT orders.order_id, orders.client_id, orders.service_id
 function mapOrder(row) {
   const {
     studio_id, designer_id, service_name, category, base_price, estimated_days, studio_name, client_name,
+    studio_location_geojson, studio_service_area_geojson,
     print_type, print_pricing,
     payment_payment_id, payment_amount, payment_method, payment_status, payment_paid_at,
     delivery_delivery_id, delivery_courier_id, delivery_type, delivery_location_geojson,
     delivery_fee, delivery_status, delivery_scheduled_at,
     ...order
   } = row;
+  const deliveryLocation = delivery_delivery_id === null ? null : decodeGeometry(delivery_location_geojson);
+  const studioLocation = decodeGeometry(studio_location_geojson);
+  const serviceArea = decodeGeometry(studio_service_area_geojson);
+  const deliveryQuote = deliveryLocation && studioLocation
+    ? calculateDeliveryQuote(studioLocation, deliveryLocation, serviceArea)
+    : null;
   return {
     ...order,
     client: { user_id: order.client_id, full_name: client_name },
@@ -62,12 +72,69 @@ function mapOrder(row) {
       order_id: order.order_id,
       courier_id: delivery_courier_id,
       delivery_type,
-      location: decodeGeometry(delivery_location_geojson),
+      location: deliveryLocation,
+      ...(deliveryQuote || {}),
       fee: delivery_fee,
       status: delivery_status,
       scheduled_at: delivery_scheduled_at,
     },
   };
+}
+
+function validateIndonesianPhone(value) {
+  const phone = String(value || '').trim().replace(/[\s()-]/g, '');
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 10 || digits.length > 15 || !/^(?:08\d{8,13}|\+628\d{7,12})$/.test(phone)) {
+    throw new HttpError(400, 'Nomor HP harus berformat Indonesia, diawali 08 atau +62, dan berisi 10–15 digit.');
+  }
+  return phone;
+}
+
+function createDeliveryAddressLine(deliveryType, address, phoneNumber) {
+  if (address === undefined || address === null) return null;
+  if (!address || typeof address !== 'object' || Array.isArray(address)) {
+    throw new HttpError(400, 'Detail alamat pengiriman tidak valid.');
+  }
+  const fields = ['detail', 'district', 'city', 'province', 'postal_code'];
+  const normalized = Object.fromEntries(fields.map((field) => [
+    field,
+    typeof address[field] === 'string' ? address[field].trim() : '',
+  ]));
+  if (fields.some((field) => !normalized[field])) {
+    throw new HttpError(400, 'Detail alamat, kecamatan, kota, provinsi, dan kode pos wajib diisi.');
+  }
+  if (normalized.detail.length > 255 || !/^\d{5}$/.test(normalized.postal_code)) {
+    throw new HttpError(400, 'Detail alamat maksimal 255 karakter dan kode pos harus 5 digit.');
+  }
+  if (!phoneNumber) throw new HttpError(400, 'Nomor HP klien wajib diisi untuk antar-jemput.');
+  const label = deliveryType === 'ANTAR' ? 'Antar' : 'Jemput';
+  return `[Alamat ${label}: ${normalized.detail}, Kec. ${normalized.district}, ${normalized.city}, ${normalized.province} ${normalized.postal_code} | HP: ${phoneNumber}]`;
+}
+
+function parseMultipartObject(value, fieldName) {
+  if (typeof value !== 'string') return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    throw new HttpError(400, `${fieldName} tidak valid.`);
+  }
+}
+
+function validateDesignLink(value) {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string' || value.length > 2048 || /[\u0000-\u001f]/.test(value)) {
+    throw new HttpError(400, 'Tautan file desain tidak valid.');
+  }
+  let url;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    throw new HttpError(400, 'Tautan file desain harus berupa URL lengkap.');
+  }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+    throw new HttpError(400, 'Tautan file desain harus menggunakan HTTP atau HTTPS.');
+  }
+  return url.href;
 }
 
 async function findOrder(db, orderId) {
@@ -86,8 +153,9 @@ export async function getOrders(pool, request, response) {
     filters.push(`EXISTS (
       SELECT 1 FROM services AS assigned_service
       WHERE assigned_service.service_id = orders.service_id AND assigned_service.designer_id = ?
-    )`);
+    ) AND orders.brief NOT LIKE ?`);
     values.push(parseId(request.query.designer_id, 'designer_id'));
+    values.push('%[MODE: PRINT_ONLY / DESAIN_CLIENT]%');
   }
   if (request.query.courier_id !== undefined) {
     filters.push(`EXISTS (
@@ -106,7 +174,13 @@ export async function getOrders(pool, request, response) {
 }
 
 export async function createOrder(pool, request, response) {
-  const { client_id, service_id, brief, quantity, deadline, method, delivery, print_spec } = request.body || {};
+  const body = request.body || {};
+  const {
+    client_id, service_id, brief, quantity, deadline, method,
+  } = body;
+  const delivery = parseMultipartObject(body.delivery, 'Data antar-jemput');
+  const printSpec = parseMultipartObject(body.print_spec, 'Spesifikasi cetak');
+  const designLink = validateDesignLink(body.design_link);
   const clientId = parseId(client_id, 'client_id');
   const serviceId = parseId(service_id, 'service_id');
   if (typeof brief !== 'string' || !brief.trim()) throw new HttpError(400, 'Brief pesanan wajib diisi.');
@@ -116,12 +190,13 @@ export async function createOrder(pool, request, response) {
   }
   const orderDeadline = parseDate(deadline);
   const paymentMethod = assertEnum(method, ENUMS.paymentMethod, 'method');
-  const [clients] = await pool.execute('SELECT user_id FROM users WHERE user_id = ? AND role = ?', [clientId, 'CLIENT']);
+  const [clients] = await pool.execute('SELECT user_id, phone_number FROM users WHERE user_id = ? AND role = ?', [clientId, 'CLIENT']);
   if (!clients.length) throw new HttpError(403, 'Akun ini tidak terdaftar sebagai klien.');
   const [services] = await pool.execute(
     `SELECT services.service_id, services.base_price, services.min_quantity, services.is_active,
-      services.print_type, services.print_pricing,
-      ST_AsGeoJSON(studios.location) AS studio_location_geojson
+      services.category, services.print_type, services.print_pricing,
+      ST_AsGeoJSON(studios.location) AS studio_location_geojson,
+      ST_AsGeoJSON(studios.service_area) AS studio_service_area_geojson
      FROM services JOIN studios ON studios.studio_id = services.studio_id
      WHERE services.service_id = ?`,
     [serviceId],
@@ -132,30 +207,59 @@ export async function createOrder(pool, request, response) {
     throw new HttpError(400, `Jumlah minimal untuk layanan ini adalah ${services[0].min_quantity}.`);
   }
 
-  const printType = services[0].print_type || 'NONE';
+  const savedPrintType = services[0].print_type || 'NONE';
+  const printType = savedPrintType === 'NONE' && services[0].category === 'SABLON'
+    ? 'SABLON'
+    : savedPrintType;
+  const printMode = printType === 'NONE'
+    ? 'DESIGN_PRINT'
+    : assertEnum(body.print_mode || 'DESIGN_PRINT', ['DESIGN_PRINT', 'PRINT_ONLY'], 'print_mode');
+  if (printType === 'NONE' && (body.print_mode === 'PRINT_ONLY' || request.file || designLink)) {
+    throw new HttpError(400, 'Mode cetak saja hanya tersedia untuk layanan cetak atau sablon.');
+  }
+  if (printMode === 'PRINT_ONLY' && !request.file && !designLink) {
+    throw new HttpError(400, 'Unggah file desain siap cetak atau masukkan tautan file sebelum membuat pesanan.');
+  }
+  if (printMode === 'DESIGN_PRINT' && (request.file || designLink)) {
+    throw new HttpError(400, 'File desain klien hanya dapat dikirim pada mode Cetak Saja.');
+  }
   const printQuote = printType === 'NONE'
     ? null
     : calculatePrintOrder({
       printType,
-      pricing: services[0].print_pricing,
-      spec: print_spec,
+      pricing: printType === 'SABLON' && !services[0].print_pricing
+        ? { print_only_unit_price: 45000 }
+        : services[0].print_pricing,
+      spec: printSpec,
       quantity: orderQuantity,
       basePrice: Number(services[0].base_price),
+      printMode,
     });
-  const orderBrief = printQuote ? createPrintBrief(brief, printQuote) : brief.trim();
+  let orderBrief = printQuote ? createPrintBrief(brief, printQuote, printMode) : brief.trim();
 
   let deliveryFee = 0;
   let deliveryLocation = null;
   let deliverySchedule = null;
   let deliveryType = null;
+  let deliveryPhone = null;
+  let deliveryAddressLine = null;
   if (delivery !== null && delivery !== undefined) {
     deliveryType = assertEnum(delivery.delivery_type, ENUMS.deliveryType, 'delivery_type');
     deliveryLocation = delivery.location;
     const deliveryWkt = pointToWkt(deliveryLocation, 'antar-jemput');
     deliverySchedule = parseDateTime(delivery.scheduled_at);
+    if (delivery.phone_number !== undefined && delivery.phone_number !== null && delivery.phone_number !== '') {
+      deliveryPhone = validateIndonesianPhone(delivery.phone_number);
+    }
+    if (delivery.address !== undefined) {
+      deliveryPhone = deliveryPhone || validateIndonesianPhone(clients[0].phone_number);
+      deliveryAddressLine = createDeliveryAddressLine(deliveryType, delivery.address, deliveryPhone);
+      orderBrief = `${orderBrief}\n${deliveryAddressLine}`;
+    }
     const studioLocation = decodeGeometry(services[0].studio_location_geojson);
     if (!studioLocation) throw new HttpError(400, 'Lokasi studio belum tersedia untuk menghitung ongkos.');
-    deliveryFee = estimateDeliveryFee(distanceInKm(studioLocation, deliveryLocation), deliveryType);
+    const serviceArea = decodeGeometry(services[0].studio_service_area_geojson);
+    deliveryFee = calculateDeliveryQuote(studioLocation, deliveryLocation, serviceArea).fee;
     deliveryLocation = { lat: Number(deliveryLocation.lat), lng: Number(deliveryLocation.lng) };
     delivery.pointWkt = deliveryWkt;
   }
@@ -163,9 +267,17 @@ export async function createOrder(pool, request, response) {
   const totalPrice = (printQuote
     ? printQuote.total
     : Number(services[0].base_price) * orderQuantity) + deliveryFee;
-  const connection = await pool.getConnection();
+  let clientDesignUrl = null;
+  let connection = null;
   let orderId;
   try {
+    if (printMode === 'PRINT_ONLY' && request.file) {
+      clientDesignUrl = await saveClientDesign(request.file);
+      orderBrief = createPrintBrief(brief, printQuote, printMode, { fileUrl: clientDesignUrl, link: designLink });
+    } else if (printMode === 'PRINT_ONLY') {
+      orderBrief = createPrintBrief(brief, printQuote, printMode, { link: designLink });
+    }
+    connection = await pool.getConnection();
     await connection.beginTransaction();
     const [orderResult] = await connection.execute(
       `INSERT INTO orders (client_id, service_id, brief, quantity, deadline, total_price, status)
@@ -184,13 +296,31 @@ export async function createOrder(pool, request, response) {
          VALUES (?, NULL, ?, ST_GeomFromText(?, 0), ?, ?, ?)`,
         [orderId, deliveryType, delivery.pointWkt, deliveryFee, 'PENDING', deliverySchedule],
       );
+      if (deliveryPhone) {
+         await connection.execute(
+           'UPDATE users SET phone_number = ?, location = ST_GeomFromText(?, 0) WHERE user_id = ? AND role = ?',
+           [deliveryPhone, delivery.pointWkt, clientId, 'CLIENT'],
+         );
+      } else {
+         await connection.execute(
+           'UPDATE users SET location = ST_GeomFromText(?, 0) WHERE user_id = ? AND role = ?',
+           [delivery.pointWkt, clientId, 'CLIENT'],
+         );
+      }
     }
     await connection.commit();
   } catch (error) {
-    await connection.rollback();
+    if (connection) await connection.rollback();
+    if (clientDesignUrl) {
+      try {
+        await removeClientDesign(clientDesignUrl);
+      } catch (cleanupError) {
+        console.error('Gagal membersihkan file desain setelah pesanan gagal:', cleanupError);
+      }
+    }
     throw error;
   } finally {
-    connection.release();
+    connection?.release();
   }
 
   const order = await findOrder(pool, orderId);

@@ -1,12 +1,13 @@
 import Icon from './Icon.jsx';
 import { useEffect, useState } from 'react';
 import { formatRupiah, humanizeEnum } from '../utils/format.js';
-import { getPrintStartingPrice } from '../utils/printPricing.js';
+import { getPrintStartingPrice, getServicePrintType } from '../utils/printPricing.js';
 
 const categoryColors = { LOGO: 'peach', POSTER: 'lilac', UI_UX: 'blue', SOSMED: 'pink', SABLON: 'green' };
 
 export default function ServiceCard({ service, studio, onOrder, canOrder }) {
   const className = categoryColors[service.category] || 'green';
+  const printType = getServicePrintType(service);
   const [imageFailed, setImageFailed] = useState(false);
   useEffect(() => setImageFailed(false), [service.image_url]);
   return (
@@ -28,7 +29,8 @@ export default function ServiceCard({ service, studio, onOrder, canOrder }) {
         <h3>{service.service_name}</h3>
         {service.description && <p className="service-description">{service.description}</p>}
         <div className="service-meta"><span><Icon name="clock" size={14} /> {service.estimated_days} hari</span><span>Min. {service.min_quantity || 1}</span></div>
-        <div className="service-bottom"><strong>{service.print_type === 'POSTER' || service.print_type === 'BANNER' ? 'Mulai ' : ''}{formatRupiah(getPrintStartingPrice(service))}{service.print_type === 'POSTER' ? ' / lembar' : service.print_type === 'BANNER' ? ' / m²' : ''}</strong><button disabled={!canOrder} onClick={() => onOrder(service)}>{canOrder ? <>Pesan <Icon name="arrow" size={15} /></> : 'Klien saja'}</button></div>
+        {printType !== 'NONE' && <div className="service-print-modes">Desain + cetak <span>·</span> cetak saja</div>}
+        <div className="service-bottom"><strong>{printType !== 'NONE' ? 'Cetak saja mulai ' : ''}{formatRupiah(getPrintStartingPrice(service))}{printType === 'POSTER' ? ' / lembar' : printType === 'BANNER' ? ' / m²' : printType === 'SABLON' ? ' / kaos' : ''}</strong><button disabled={!canOrder} onClick={() => onOrder(service)}>{canOrder ? <>Pesan <Icon name="arrow" size={15} /></> : 'Klien saja'}</button></div>
       </div>
     </article>
   );

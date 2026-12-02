@@ -38,37 +38,55 @@ try {
     console.log('Kolom katalog sudah tersedia; tidak ada perubahan skema.');
   }
 
+  const defaultPosterRates = {
+    A4: { HVS: 3000, ART_PAPER: 6000 },
+    A3: { HVS: 6000, ART_PAPER: 12000 },
+  };
+  const readPricing = (value) => {
+    if (!value) return {};
+    const parsed = typeof value === 'string' ? JSON.parse(value) : value;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  };
+
   const [posterServices] = await pool.execute(
-    `SELECT service_id, base_price FROM services
-     WHERE category = ? AND print_type = ? AND LOWER(service_name) LIKE ?`,
-    ['POSTER', 'NONE', '%poster%'],
+    `SELECT service_id, base_price, print_type, print_pricing FROM services
+     WHERE category = ? AND print_type IN (?, ?)
+       AND LOWER(service_name) LIKE ?`,
+    ['POSTER', 'NONE', 'POSTER', '%poster%'],
   );
-  const posterPricing = (basePrice) => JSON.stringify({
-    poster_rates: {
-      A4: { HVS: 3000, ART_PAPER: 6000 },
-      A3: { HVS: 6000, ART_PAPER: 12000 },
-    },
-    design_fee: Number(basePrice),
-  });
   for (const service of posterServices) {
+    const current = readPricing(service.print_pricing);
+    const posterRates = current.poster_rates || defaultPosterRates;
+    const printOnlyRates = current.print_only_poster_rates || posterRates;
     await pool.execute(
       'UPDATE services SET print_type = ?, print_pricing = ? WHERE service_id = ?',
-      ['POSTER', posterPricing(service.base_price), service.service_id],
+      ['POSTER', JSON.stringify({
+        ...current,
+        poster_rates: posterRates,
+        print_only_poster_rates: printOnlyRates,
+        design_fee: Number(current.design_fee ?? 0),
+      }), service.service_id],
     );
-    console.log(`Print Poster diaktifkan untuk layanan ${service.service_id}.`);
+    console.log(`Tarif print-only poster disiapkan untuk layanan ${service.service_id}.`);
   }
 
   const [bannerServices] = await pool.execute(
-    `SELECT service_id, print_type FROM services
-     WHERE print_type = ? OR service_name = ? LIMIT 1`,
+    `SELECT service_id, base_price, print_type, print_pricing FROM services
+     WHERE print_type = ? OR service_name = ?`,
     ['BANNER', 'Cetak Banner Custom'],
   );
-  if (bannerServices.length && bannerServices[0].print_type !== 'BANNER') {
+  for (const service of bannerServices) {
+    const current = readPricing(service.print_pricing);
     await pool.execute(
       'UPDATE services SET print_type = ?, print_pricing = ? WHERE service_id = ?',
-      ['BANNER', JSON.stringify({ rate_per_m2: 50000, design_fee: 0 }), bannerServices[0].service_id],
+      ['BANNER', JSON.stringify({
+        ...current,
+        rate_per_m2: Number(current.rate_per_m2) || Number(service.base_price) || 50000,
+        print_only_rate_per_m2: Number(current.print_only_rate_per_m2) || 25000,
+        design_fee: Number(current.design_fee ?? 0),
+      }), service.service_id],
     );
-    console.log(`Layanan banner ${bannerServices[0].service_id} dikonfigurasi dengan tarif awal Rp50.000/m².`);
+    console.log(`Tarif print-only banner disiapkan untuk layanan ${service.service_id}.`);
   }
   if (!bannerServices.length) {
     const [partners] = await pool.execute(
@@ -94,13 +112,30 @@ try {
           1,
           1,
           'BANNER',
-          JSON.stringify({ rate_per_m2: 50000, design_fee: 0 }),
+          JSON.stringify({ rate_per_m2: 50000, print_only_rate_per_m2: 25000, design_fee: 0 }),
         ],
       );
       console.log('Layanan Cetak Banner Custom ditambahkan dengan tarif awal Rp50.000/m².');
     } else {
       console.log('Seed banner dilewati karena belum ada studio dan desainer.');
     }
+  }
+
+  const [sablonServices] = await pool.execute(
+    `SELECT service_id, print_pricing FROM services WHERE category = ?`,
+    ['SABLON'],
+  );
+  for (const service of sablonServices) {
+    const current = readPricing(service.print_pricing);
+    await pool.execute(
+      'UPDATE services SET print_type = ?, print_pricing = ? WHERE service_id = ?',
+      ['SABLON', JSON.stringify({
+        ...current,
+        print_only_unit_price: Number(current.print_only_unit_price) || 45000,
+        design_fee: Number(current.design_fee ?? 0),
+      }), service.service_id],
+    );
+    console.log(`Tarif print-only sablon disiapkan untuk layanan ${service.service_id}.`);
   }
 } catch (error) {
   console.error('Migrasi katalog gagal:', error.message);

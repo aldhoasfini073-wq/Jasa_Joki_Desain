@@ -4,7 +4,10 @@ import { MapContainer, Marker, Popup, TileLayer } from 'react-leaflet';
 import Icon from '../components/Icon.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
 import { formatDate, formatRupiah, humanizeEnum } from '../utils/format.js';
-import { getPrintQuantityLabel } from '../utils/printPricing.js';
+import { getPrintQuantityLabel, getServicePrintType } from '../utils/printPricing.js';
+import { getDeliveryDetails } from '../utils/deliveryDetails.js';
+import { toWhatsAppUrl } from '../utils/phone.js';
+import { calculateDeliveryQuote } from '../utils/geo.js';
 import 'leaflet/dist/leaflet.css';
 
 const taskIcon = L.divIcon({
@@ -46,8 +49,8 @@ export default function CourierPage({ db, currentUser, onClaim, onUpdateDelivery
         <div className="courier-map">
           <MapContainer center={[center.lat, center.lng]} zoom={12} scrollWheelZoom={false}>
             <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
-            {tasks.map((task) => <Marker key={task.delivery_id} position={[task.location.lat, task.location.lng]} icon={taskIcon}>
-              <Popup>#{task.order_id} · {humanizeEnum(task.delivery_type)}<br />{task.order.brief}</Popup>
+            {tasks.filter((task) => task.location).map((task) => <Marker key={task.delivery_id} position={[task.location.lat, task.location.lng]} icon={taskIcon}>
+              <Popup>#{task.order_id} · {humanizeEnum(task.delivery_type)}<br />{task.order.brief}<br /><a href={`https://www.google.com/maps?q=${task.location.lat},${task.location.lng}`} target="_blank" rel="noreferrer">Buka di Google Maps</a></Popup>
             </Marker>)}
           </MapContainer>
         </div>
@@ -64,8 +67,15 @@ export default function CourierPage({ db, currentUser, onClaim, onUpdateDelivery
         {tasks.length ? <div className="courier-task-list">{tasks.map((task) => {
           const service = db.services.find((item) => item.service_id === task.order.service_id);
           const studio = db.studios.find((item) => item.studio_id === service?.studio_id);
-          const itemSummary = service?.print_type && service.print_type !== 'NONE'
-            ? getPrintQuantityLabel(service.print_type, task.order.quantity)
+          const deliveryQuote = studio && task.location
+            ? calculateDeliveryQuote(studio.location, task.location, studio.service_area)
+            : null;
+          const client = db.users.find((item) => item.user_id === task.order.client_id);
+          const contact = getDeliveryDetails(task.order.brief, client?.phone_number);
+          const whatsAppUrl = toWhatsAppUrl(contact.phoneNumber);
+          const printType = getServicePrintType(service);
+          const itemSummary = printType !== 'NONE'
+            ? getPrintQuantityLabel(printType, task.order.quantity)
             : `${task.order.quantity} item`;
           const assigned = task.courier_id === currentUser.user_id;
           const blockedAntar = task.delivery_type === 'ANTAR' && task.order.status !== 'DONE';
@@ -76,8 +86,11 @@ export default function CourierPage({ db, currentUser, onClaim, onUpdateDelivery
               <div className="courier-task-main">
                 <div className="courier-task-title"><strong>{humanizeEnum(task.delivery_type)} · Pesanan #{task.order_id}</strong><StatusBadge status={task.status} /></div>
                 <p><strong>{service?.service_name} · {itemSummary}</strong><br />{task.order.brief}</p>
+                {(contact.address || whatsAppUrl) && <div className="courier-contact-details">{contact.address && <span>{contact.address}</span>}{whatsAppUrl && <a className="courier-contact-link" href={whatsAppUrl} target="_blank" rel="noreferrer">Hubungi via WhatsApp</a>}</div>}
                 <div className="courier-task-meta"><span><Icon name="clock" size={13} /> {formatDate(task.scheduled_at, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span><b>{formatRupiah(task.fee)}</b></div>
+                {deliveryQuote && <div className="courier-delivery-quote"><strong>{deliveryQuote.zone_label}</strong><span>{deliveryQuote.distance_km.toFixed(2)} km dari studio · Ongkir {formatRupiah(task.fee)}</span></div>}
                 <div className="courier-route"><span><i className="route-point route-origin" />{task.delivery_type === 'ANTAR' ? studio?.studio_name : 'Titik jemput klien'}</span><Icon name="arrow" size={13} /><span><i className="route-point route-destination" />{task.delivery_type === 'ANTAR' ? 'Titik antar klien' : studio?.studio_name}</span></div>
+                {task.location && <a className="courier-map-link" href={`https://www.google.com/maps?q=${task.location.lat},${task.location.lng}`} target="_blank" rel="noreferrer"><Icon name="pin" size={13} /> Buka di Google Maps</a>}
                 {blockedAntar && <div className="route-blocked">Menunggu hasil desain: order harus DONE sebelum pengantaran dimulai.</div>}
               </div>
               <div className="courier-task-actions">

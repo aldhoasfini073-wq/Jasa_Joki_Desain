@@ -10,7 +10,7 @@ const allowedTypes = new Map([
 
 export const serviceImageUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 10, fieldSize: 64 * 1024 },
+  limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 16, fieldSize: 64 * 1024 },
   fileFilter(_request, file, callback) {
     const extensions = allowedTypes.get(file.mimetype);
     if (!extensions || !extensions.includes(path.extname(file.originalname).toLowerCase())) {

@@ -1,5 +1,5 @@
 import { assertEnum, ENUMS } from '../utils/enums.js';
-import { distanceInKm, estimateDeliveryFee } from '../utils/geo.js';
+import { calculateDeliveryQuote } from '../utils/geo.js';
 import { HttpError, parseId, parsePositiveNumber } from '../utils/http.js';
 import { decodeGeometry, pointToWkt, polygonToWkt, isValidLocation } from '../utils/geometry.js';
 import { parsePrintPricing } from '../utils/printPricing.js';
@@ -37,21 +37,34 @@ export async function getBootstrap(pool, _request, response) {
       ST_AsGeoJSON(location) AS location_geojson, fee, status, scheduled_at
       FROM deliveries ORDER BY delivery_id DESC`),
   ]);
+  const mappedStudios = studios[0].map(mapStudio);
+  const mappedServices = services[0].map((service) => ({
+    ...service,
+    print_type: service.print_type || 'NONE',
+    print_pricing: parsePrintPricing(service.print_pricing, service.print_type || 'NONE'),
+  }));
+  const mappedDeliveries = deliveries[0].map(({ location_geojson, ...delivery }) => {
+    const location = decodeGeometry(location_geojson);
+    const order = orders[0].find((item) => item.order_id === delivery.order_id);
+    const service = mappedServices.find((item) => item.service_id === order?.service_id);
+    const studio = mappedStudios.find((item) => item.studio_id === service?.studio_id);
+    const quote = studio && location
+      ? calculateDeliveryQuote(studio.location, location, studio.service_area)
+      : null;
+    return {
+      ...(quote || {}),
+      ...delivery,
+      location,
+    };
+  });
   response.json({
     users: users[0].map(mapUser),
-    studios: studios[0].map(mapStudio),
-    services: services[0].map((service) => ({
-      ...service,
-      print_type: service.print_type || 'NONE',
-      print_pricing: parsePrintPricing(service.print_pricing, service.print_type || 'NONE'),
-    })),
+    studios: mappedStudios,
+    services: mappedServices,
     orders: orders[0],
     revisions: revisions[0],
     payments: payments[0],
-    deliveries: deliveries[0].map(({ location_geojson, ...delivery }) => ({
-      ...delivery,
-      location: decodeGeometry(location_geojson),
-    })),
+    deliveries: mappedDeliveries,
   });
 }
 
@@ -111,13 +124,12 @@ export async function getNearbyStudios(pool, request, response) {
   );
   response.json(studios.map((row) => {
     const studio = mapStudio(row);
-    const distance_km = Number(row.distance_meters) / 1000;
+    const quote = calculateDeliveryQuote(studio.location, location, studio.service_area);
     return {
       ...studio,
-      is_covered: Number(row.is_covered) === 1,
-      distance_km,
+      ...quote,
       delivery_type: deliveryType,
-      delivery_fee: estimateDeliveryFee(distance_km, deliveryType),
+      delivery_fee: quote.fee,
     };
   }));
 }

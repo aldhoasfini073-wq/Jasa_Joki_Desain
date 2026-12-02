@@ -5,8 +5,10 @@ import { formatRupiah, humanizeEnum } from '../utils/format.js';
 import {
   defaultBannerPricing,
   defaultPosterPricing,
+  defaultSablonPricing,
   getPrintPricing,
   getPrintStartingPrice,
+  getServicePrintType,
   posterPapers,
   posterSizes,
   printTypes,
@@ -58,6 +60,7 @@ function CatalogImage({ service }) {
 }
 
 function ServiceForm({ service, studios, designers, onClose, onSave }) {
+  const initialPrintType = getServicePrintType(service);
   const [form, setForm] = useState(() => ({
     service_name: service?.service_name || '',
     category: service?.category || 'LOGO',
@@ -69,8 +72,8 @@ function ServiceForm({ service, studios, designers, onClose, onSave }) {
     description: service?.description || '',
     image_url: service?.image_url || '',
     is_active: service ? Number(service.is_active) : 1,
-    print_type: service?.print_type || 'NONE',
-    print_pricing: getPrintPricing(service?.print_pricing, service?.print_type || 'NONE', Number(service?.base_price) || 0),
+    print_type: initialPrintType,
+    print_pricing: getPrintPricing(service?.print_pricing, initialPrintType, Number(service?.base_price) || 0),
   }));
   const [selectedImage, setSelectedImage] = useState(null);
   const [filePreview, setFilePreview] = useState(null);
@@ -93,22 +96,30 @@ function ServiceForm({ service, studios, designers, onClose, onSave }) {
   }, [selectedImage]);
 
   const setField = (field, value) => setForm((current) => ({ ...current, [field]: value }));
-  const setPrintType = (printType) => setForm((current) => ({
-    ...current,
-    print_type: printType,
-    print_pricing: printType === 'NONE'
-      ? current.print_pricing
-      : printType === 'POSTER'
-        ? getPrintPricing(current.print_pricing || defaultPosterPricing, 'POSTER', Number(current.base_price) || 0)
-        : getPrintPricing(current.print_pricing || defaultBannerPricing, 'BANNER', Number(current.base_price) || 0),
-  }));
+  const setPrintType = (printType) => setForm((current) => {
+    const defaults = printType === 'POSTER' ? defaultPosterPricing
+      : printType === 'BANNER' ? defaultBannerPricing
+        : defaultSablonPricing;
+    return {
+      ...current,
+      print_type: printType,
+      print_pricing: printType === 'NONE'
+        ? current.print_pricing
+        : getPrintPricing(current.print_pricing || defaults, printType, Number(current.base_price) || 0),
+    };
+  });
+  const setCategory = (category) => {
+    setField('category', category);
+    if (category === 'SABLON' && form.print_type === 'NONE') setPrintType('SABLON');
+    if (category !== 'SABLON' && form.print_type === 'SABLON') setPrintType('NONE');
+  };
   const setPosterRate = (size, paper, value) => setForm((current) => ({
     ...current,
     print_pricing: {
       ...current.print_pricing,
-      poster_rates: {
-        ...current.print_pricing.poster_rates,
-        [size]: { ...current.print_pricing.poster_rates[size], [paper]: value },
+      print_only_poster_rates: {
+        ...current.print_pricing.print_only_poster_rates,
+        [size]: { ...current.print_pricing.print_only_poster_rates[size], [paper]: value },
       },
     },
   }));
@@ -150,12 +161,16 @@ function ServiceForm({ service, studios, designers, onClose, onSave }) {
       return;
     }
     if (form.print_type === 'POSTER'
-      && posterSizes.some((size) => posterPapers.some((paper) => Number(form.print_pricing.poster_rates[size][paper]) <= 0))) {
-      setFormError('Lengkapi tarif cetak A4/A3 untuk Kertas HVS dan Art Paper.');
+      && posterSizes.some((size) => posterPapers.some((paper) => Number(form.print_pricing.print_only_poster_rates[size][paper]) <= 0))) {
+      setFormError('Lengkapi tarif cetak saja A4/A3 untuk Kertas HVS dan Art Paper.');
       return;
     }
-    if (form.print_type === 'BANNER' && Number(form.print_pricing.rate_per_m2) <= 0) {
-      setFormError('Tarif banner per m² harus lebih dari 0.');
+    if (form.print_type === 'BANNER' && Number(form.print_pricing.print_only_rate_per_m2) <= 0) {
+      setFormError('Tarif cetak saja banner per m² harus lebih dari 0.');
+      return;
+    }
+    if (form.print_type === 'SABLON' && Number(form.print_pricing.print_only_unit_price) <= 0) {
+      setFormError('Tarif cetak saja sablon per kaos harus lebih dari 0.');
       return;
     }
     const data = new FormData();
@@ -197,7 +212,7 @@ function ServiceForm({ service, studios, designers, onClose, onSave }) {
           </label>
           <div className="catalog-form-grid">
             <label className="form-label">Nama layanan <span>*</span><input required maxLength="100" value={form.service_name} onChange={(event) => setField('service_name', event.target.value)} placeholder="Contoh: Desain Logo UMKM" /></label>
-            <label className="form-label">Kategori <span>*</span><select value={form.category} onChange={(event) => setField('category', event.target.value)}>{categories.map((category) => <option value={category} key={category}>{humanizeEnum(category)}</option>)}</select></label>
+            <label className="form-label">Kategori <span>*</span><select value={form.category} onChange={(event) => setCategory(event.target.value)}>{categories.map((category) => <option value={category} key={category}>{humanizeEnum(category)}</option>)}</select></label>
             <label className="form-label">Studio <span>*</span><select required value={form.studio_id} onChange={(event) => setField('studio_id', event.target.value)}>{studios.map((studio) => <option value={studio.studio_id} key={studio.studio_id}>{studio.studio_name}</option>)}</select></label>
             <label className="form-label">Desainer <span>*</span><select required value={form.designer_id} onChange={(event) => setField('designer_id', event.target.value)}>{designers.map((designer) => <option value={designer.user_id} key={designer.user_id}>{designer.full_name}</option>)}</select></label>
             <label className="form-label">Harga dasar (Rp) <span>*</span><input required type="number" min="0" step="1000" value={form.base_price} onChange={(event) => setField('base_price', event.target.value)} placeholder="150000" /></label>
@@ -206,27 +221,27 @@ function ServiceForm({ service, studios, designers, onClose, onSave }) {
           </div>
           <label className="form-label">Jenis layanan cetak
             <select value={form.print_type} onChange={(event) => setPrintType(event.target.value)}>
-              {printTypes.map((type) => <option value={type} key={type}>{type === 'NONE' ? 'Bukan layanan cetak' : type === 'POSTER' ? 'Print Poster' : 'Cetak Banner custom'}</option>)}
+              {printTypes.map((type) => <option value={type} key={type}>{type === 'NONE' ? 'Bukan layanan cetak' : type === 'POSTER' ? 'Print Poster' : type === 'BANNER' ? 'Cetak Banner custom' : 'Sablon Kaos'}</option>)}
             </select>
           </label>
           {form.print_type === 'POSTER' && <section className="print-pricing-editor">
-            <div><strong>Tarif print poster</strong><small>Masukkan tarif per lembar. Biaya desain dibebankan sekali jika klien memilihnya.</small></div>
+            <div><strong>Tarif khusus cetak saja · Poster</strong><small>Paket Desain + Cetak menggunakan Harga Dasar. Tarif berikut berlaku untuk file siap cetak dari klien.</small></div>
             <div className="print-rate-grid">
-              {posterSizes.flatMap((size) => posterPapers.map((paper) => <label className="form-label" key={`${size}-${paper}`}>{size} · {paper === 'HVS' ? 'Kertas HVS' : 'Art Paper'}
-                <input type="number" min="1" step="500" value={form.print_pricing.poster_rates[size][paper]} onChange={(event) => setPosterRate(size, paper, event.target.value)} required />
+              {posterSizes.flatMap((size) => posterPapers.map((paper) => <label className="form-label" key={`${size}-${paper}`}>{size} · {paper === 'HVS' ? 'Kertas HVS' : 'Art Paper'} / lembar
+                <input type="number" min="0" step="500" value={form.print_pricing.print_only_poster_rates[size][paper]} onChange={(event) => setPosterRate(size, paper, event.target.value)} required />
               </label>))}
             </div>
-            <label className="form-label">Biaya desain baru (Rp)
-              <input type="number" min="0" step="1000" value={form.print_pricing.design_fee} onChange={(event) => setField('print_pricing', { ...form.print_pricing, design_fee: event.target.value })} />
-            </label>
           </section>}
           {form.print_type === 'BANNER' && <section className="print-pricing-editor">
-            <div><strong>Tarif cetak banner</strong><small>Harga dihitung dari luas m² × jumlah banner.</small></div>
-            <label className="form-label">Tarif per m² (Rp)
-              <input type="number" min="1" step="1000" value={form.print_pricing.rate_per_m2} onChange={(event) => setField('print_pricing', { ...form.print_pricing, rate_per_m2: event.target.value })} required />
+            <div><strong>Tarif khusus cetak saja · Banner</strong><small>Desain + Cetak menggunakan Harga Dasar per m². Tarif ini untuk file siap cetak dari klien.</small></div>
+            <label className="form-label">Tarif cetak saja per m² (Rp)
+              <input type="number" min="0" step="1000" value={form.print_pricing.print_only_rate_per_m2} onChange={(event) => setField('print_pricing', { ...form.print_pricing, print_only_rate_per_m2: event.target.value })} required />
             </label>
-            <label className="form-label">Biaya desain baru (Rp)
-              <input type="number" min="0" step="1000" value={form.print_pricing.design_fee} onChange={(event) => setField('print_pricing', { ...form.print_pricing, design_fee: event.target.value })} />
+          </section>}
+          {form.print_type === 'SABLON' && <section className="print-pricing-editor">
+            <div><strong>Tarif khusus cetak saja · Sablon</strong><small>Desain + Sablon menggunakan Harga Dasar per kaos.</small></div>
+            <label className="form-label">Tarif cetak saja per kaos (Rp)
+              <input type="number" min="0" step="1000" value={form.print_pricing.print_only_unit_price} onChange={(event) => setField('print_pricing', { ...form.print_pricing, print_only_unit_price: event.target.value })} required />
             </label>
           </section>}
           <label className="form-label">Deskripsi layanan<textarea rows="4" maxLength="60000" value={form.description} onChange={(event) => setField('description', event.target.value)} placeholder="Jelaskan jumlah konsep, format file akhir, bahan, atau detail layanan lainnya." /></label>
@@ -296,7 +311,7 @@ export default function AdminCatalogPage({ db, onSave, onSetActive, onDelete }) 
               <h2>{service.service_name}</h2>
               <p className="admin-catalog-description">{service.description || 'Belum ada deskripsi layanan.'}</p>
               <div className="admin-catalog-partners"><span>{service.studio_name || db.studios.find((item) => item.studio_id === service.studio_id)?.studio_name || 'Studio'}</span><span>{service.designer_name || designers.find((item) => item.user_id === service.designer_id)?.full_name || 'Desainer'}</span></div>
-              <div className="admin-catalog-meta"><strong>{formatRupiah(getPrintStartingPrice(service))}{service.print_type === 'POSTER' ? ' / lembar' : service.print_type === 'BANNER' ? ' / m²' : ''}</strong><span>{service.estimated_days} hari</span><span>Min. {service.min_quantity || 1}</span></div>
+              <div className="admin-catalog-meta"><strong>{formatRupiah(getPrintStartingPrice(service))}{getServicePrintType(service) === 'POSTER' ? ' / lembar' : getServicePrintType(service) === 'BANNER' ? ' / m²' : getServicePrintType(service) === 'SABLON' ? ' / kaos' : ''}</strong><span>{service.estimated_days} hari</span><span>Min. {service.min_quantity || 1}</span></div>
               <div className="admin-catalog-actions">
                 <button className="catalog-edit-button" onClick={() => setEditingService(service)} disabled={pendingId === service.service_id}>Edit</button>
                 <button className={`catalog-toggle ${isActive ? 'catalog-toggle-on' : ''}`} role="switch" aria-checked={isActive} aria-label={`${isActive ? 'Nonaktifkan' : 'Aktifkan'} ${service.service_name}`} disabled={pendingId === service.service_id} onClick={() => toggleActive(service)}><span /></button>

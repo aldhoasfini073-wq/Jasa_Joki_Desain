@@ -10,16 +10,16 @@
 6. Buka URL Vite yang ditampilkan (biasanya `http://localhost:5173`).
 
 Vite meneruskan request `/api` ke API lokal pada port `3001`. API memakai tabel MySQL yang sudah ada dan tidak menjalankan ulang dump secara otomatis.
-Migrasi katalog bersifat aditif dan aman dijalankan ulang; migrasi tarif cetak menambahkan konfigurasi ukuran/bahan dan menyiapkan layanan banner awal. Foto upload disimpan di `public/uploads/services/` (folder ini tidak masuk Git).
+Migrasi katalog bersifat aditif dan aman dijalankan ulang; migrasi tarif cetak menyiapkan tarif poster, banner, dan sablon. Foto katalog disimpan di `public/uploads/services/` dan file desain siap cetak klien di `public/uploads/client-designs/` (folder upload tidak masuk Git).
 
-Untuk menjalankan API saja, gunakan `npm run start:api` (atau `npm run dev:api` saat pengembangan). Jalankan `npm run test:api` untuk tes utilitas geospasial.
+Untuk menjalankan API saja, gunakan `npm run start:api` (atau `npm run dev:api` saat pengembangan). Jalankan `npm run test:api` untuk tes geospasial, tarif cetak, katalog, dan pembuatan order.
 
 Login saat ini mencocokkan nomor telepon dengan data `users`; dump tidak menyediakan kolom password. Ini hanya cocok untuk prototipe lokal, bukan autentikasi produksi.
 
 ## Workspace akun
 
 - `CLIENT`: jelajah peta, katalog, checkout, pesanan, dan revisi.
-- `DESIGNER`: antrean pesanan berdasarkan `services.designer_id` dan tindak lanjut revisi.
+- `DESIGNER`: antrean pesanan desain berdasarkan `services.designer_id` dan tindak lanjut revisi; pesanan Cetak Saja tidak masuk antrean desain.
 - `COURIER`: tugas yang ditetapkan kepadanya atau tugas terbuka; kurir dapat mengambil tugas `PENDING`.
 - `ADMIN`: metrik operasional, pembayaran, penugasan kurir, studio, dan pengelolaan katalog layanan (tambah, edit, arsip/nonaktif, dan hapus bila belum dipesan).
 
@@ -50,8 +50,12 @@ Semua endpoint memakai prefix `/api` dan mengembalikan JSON.
 
 Filter order yang didukung: `client_id`, `designer_id`, `courier_id`, dan `status`. Filter delivery yang didukung: `courier_id`, `status`, dan `delivery_type`. Endpoint status/assignment lama yang dipakai frontend tetap tersedia.
 
+Saat `POST /api/orders` menyertakan `delivery`, payload dapat berisi `location: { lat, lng }`, `scheduled_at`, `phone_number`, dan `address: { detail, district, city, province, postal_code }`. API menyimpan koordinat pin sebagai `POINT`, memperbarui `users.location` serta nomor HP, dan menambahkan ringkasan alamat/kontak ke `orders.brief`. Workspace kurir menampilkan tautan navigasi Google Maps dan WhatsApp.
+
+Checkout menyediakan 38 provinsi A–Z, daftar kabupaten/kota dan kecamatan daring dengan fallback input manual, serta data lokal Pangkalpinang. Kode pos Taman Sari tersedia sebagai pilihan `33121`, `33122`, `33123`, `33126`, dan `33127`; wilayah lain dapat diisi manual bila daftar kode pos tidak tersedia. Pencarian alamat memakai OpenStreetMap Nominatim; peta tetap dapat ditandai ketika ubin peta offline.
+
 `GET /api/services` hanya menampilkan layanan aktif; ADMIN dapat memakai `?include_inactive=true`. Upload foto memakai multipart field `image` (JPG/PNG/WEBP, maksimal 10 MB; frontend mengompres foto yang lebih besar otomatis hingga batas sumber 20 MB); URL gambar eksternal HTTP/HTTPS juga didukung. Layanan yang sudah memiliki pesanan tidak dapat dihapus—nonaktifkan sebagai arsip.
 
 API menggunakan parameter SQL terikat, validasi enum, transaksi MySQL untuk pembuatan order dan revisi, serta mengubah geometri MySQL ke objek `{ lat, lng }` untuk konsumen frontend. Demo login belum merupakan autentikasi atau otorisasi; endpoint manajemen belum dilindungi autentikasi ADMIN yang sesungguhnya dan jangan diekspos ke internet.
 
-Print Poster mendukung ukuran A4/A3 dan kertas HVS/Art Paper; Cetak Banner memakai tarif awal Rp50.000/m². ADMIN dapat mengubah tarif dan biaya desain baru melalui **Kelola katalog layanan**. Jalankan migrasi setelah pembaruan sebelum menjalankan API.
+Checkout cetak menyediakan mode **Desain + Cetak** (harga dasar layanan; Banner memakai harga dasar per m²) dan **Cetak Saja** (tanpa biaya joki desain). Mode Cetak Saja wajib menyertakan multipart field `design_file` (PDF, PNG, JPG/JPEG, CDR, AI, PSD, ZIP hingga 25 MB) atau `design_link` HTTP/HTTPS. File tersimpan di `/uploads/client-designs/` dan referensinya dicatat pada `orders.brief`. Tarif awal print-only: Poster A4 HVS Rp3.000/lembar, Banner Rp25.000/m², dan Sablon Rp45.000/kaos; ADMIN dapat mengubah tarif ini melalui **Kelola katalog layanan**. Jalankan `npm run db:migrate:catalog` setelah pembaruan agar layanan dan tarif yang sudah ada mendapat konfigurasi print-only.

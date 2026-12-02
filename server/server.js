@@ -3,6 +3,7 @@ import dotenv from 'dotenv';
 import express from 'express';
 import mysql from 'mysql2/promise';
 import apiRoutes from './routes/index.js';
+import { clientDesignDirectory } from './utils/clientDesignFiles.js';
 import { serviceImageDirectory } from './utils/serviceImages.js';
 import { errorHandler } from './utils/http.js';
 
@@ -18,6 +19,7 @@ export function createApp(pool) {
   app.use(cors({ origin: origins }));
   app.use(express.json({ limit: '1mb' }));
   app.use('/uploads/services', express.static(serviceImageDirectory, { dotfiles: 'deny', index: false }));
+  app.use('/uploads/client-designs', express.static(clientDesignDirectory, { dotfiles: 'deny', index: false }));
   app.use('/api', apiRoutes(pool));
   app.use((_request, response) => response.status(404).json({ error: 'Endpoint tidak ditemukan.' }));
   app.use(errorHandler);

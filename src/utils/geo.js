@@ -1,5 +1,15 @@
 const radians = (degrees) => (degrees * Math.PI) / 180;
 
+// Approximate offline bounds for the Bangka and Belitung islands.
+const babelBounds = [
+  { south: -3.35, north: -1.15, west: 105, east: 107.55 },
+  { south: -3.8, north: -2.2, west: 107.1, east: 108.8 },
+];
+const deliveryRates = {
+  BANGKA_BELITUNG: { base: 5000, perKm: 2000, cap: 30000 },
+  OUTSIDE_BANGKA_BELITUNG: { base: 10000, perKm: 3000, cap: 50000 },
+};
+
 export function distanceInKm(start, end) {
   const earthRadius = 6371;
   const latDelta = radians(end.lat - start.lat);
@@ -10,10 +20,18 @@ export function distanceInKm(start, end) {
 }
 
 export function isInsidePolygon(point, polygon) {
+  if (!point || !Array.isArray(polygon) || polygon.length < 3) return false;
   let inside = false;
   for (let index = 0, previous = polygon.length - 1; index < polygon.length; previous = index, index += 1) {
     const currentPoint = polygon[index];
     const previousPoint = polygon[previous];
+    const cross = (point.lng - currentPoint.lng) * (previousPoint.lat - currentPoint.lat)
+      - (point.lat - currentPoint.lat) * (previousPoint.lng - currentPoint.lng);
+    if (Math.abs(cross) < 1e-10
+      && point.lng >= Math.min(currentPoint.lng, previousPoint.lng)
+      && point.lng <= Math.max(currentPoint.lng, previousPoint.lng)
+      && point.lat >= Math.min(currentPoint.lat, previousPoint.lat)
+      && point.lat <= Math.max(currentPoint.lat, previousPoint.lat)) return true;
     const crosses = ((currentPoint.lng > point.lng) !== (previousPoint.lng > point.lng))
       && (point.lat < ((previousPoint.lat - currentPoint.lat) * (point.lng - currentPoint.lng))
         / (previousPoint.lng - currentPoint.lng) + currentPoint.lat);
@@ -22,9 +40,35 @@ export function isInsidePolygon(point, polygon) {
   return inside;
 }
 
-export function estimateDeliveryFee(distance, deliveryType) {
-  const baseFee = deliveryType === 'JEMPUT' ? 10000 : 8000;
-  return Math.ceil(Math.max(0, distance - 1) * 2500 / 1000) * 1000 + baseFee;
+export function isInsideBangkaBelitung(point) {
+  return babelBounds.some(({ south, north, west, east }) => (
+    point.lat >= south && point.lat <= north && point.lng >= west && point.lng <= east
+  ));
+}
+
+export function calculateDeliveryQuote(studioLocation, location, serviceArea) {
+  const distance = distanceInKm(studioLocation, location);
+  const isCovered = isInsidePolygon(location, serviceArea || []);
+  const inBangkaBelitung = isInsideBangkaBelitung(location);
+  const zone = isCovered ? 'STUDIO_AREA'
+    : inBangkaBelitung ? 'BANGKA_BELITUNG' : 'OUTSIDE_BANGKA_BELITUNG';
+  const rate = deliveryRates[zone];
+  const cap = rate?.cap || 0;
+  const fee = rate ? Math.min(cap, Math.round(rate.base + distance * rate.perKm)) : 0;
+  const zoneLabel = zone === 'STUDIO_AREA'
+    ? 'Gratis Ongkir (Dalam Area Studio)'
+    : zone === 'BANGKA_BELITUNG'
+      ? 'Dalam Bangka Belitung (Maks. Rp 30.000)'
+      : 'Luar Bangka Belitung (Maks. Rp 50.000)';
+
+  return {
+    zone,
+    zone_label: zoneLabel,
+    distance_km: Number(distance.toFixed(2)),
+    fee: Number(fee.toFixed(2)),
+    fee_cap: Number(cap.toFixed(2)),
+    is_covered: isCovered,
+  };
 }
 
 export function toMapPosition(point) {

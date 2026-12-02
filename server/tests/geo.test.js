@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { distanceInKm, estimateDeliveryFee, pointInPolygon } from '../utils/geo.js';
+import { calculateDeliveryQuote, distanceInKm, isInsideBangkaBelitung, pointInPolygon } from '../utils/geo.js';
 import { decodeGeometry, pointToWkt, polygonToWkt } from '../utils/geometry.js';
 
 function pointWkb(lng, lat, withSrid = false) {
@@ -56,16 +56,29 @@ test('encodes spatial input with longitude before latitude', () => {
   );
 });
 
-test('calculates coverage, distance, and type-specific delivery fees', () => {
+test('calculates free studio-zone delivery and fees capped by geographic zone', () => {
   const area = [
-    { lat: -2, lng: 115 },
-    { lat: -2, lng: 116 },
-    { lat: -3, lng: 116 },
-    { lat: -3, lng: 115 },
+    { lat: -2.2, lng: 106 },
+    { lat: -2.2, lng: 106.2 },
+    { lat: -2.4, lng: 106.2 },
+    { lat: -2.4, lng: 106 },
   ];
-  assert.equal(pointInPolygon({ lat: -2.5, lng: 115.5 }, area), true);
-  assert.equal(pointInPolygon({ lat: -1.5, lng: 115.5 }, area), false);
+  assert.equal(pointInPolygon({ lat: -2.3, lng: 106.1 }, area), true);
+  assert.equal(pointInPolygon({ lat: -2.2, lng: 106.1 }, area), true);
   assert.equal(distanceInKm({ lat: 0, lng: 0 }, { lat: 0, lng: 0 }), 0);
-  assert.equal(estimateDeliveryFee(0, 'JEMPUT'), 10000);
-  assert.equal(estimateDeliveryFee(0, 'ANTAR'), 8000);
+  const studio = { lat: -2.3, lng: 106.1 };
+  const inside = calculateDeliveryQuote(studio, { lat: -2.3, lng: 106.1 }, area);
+  assert.equal(inside.zone, 'STUDIO_AREA');
+  assert.equal(inside.fee, 0);
+  assert.equal(inside.zone_label, 'Gratis Ongkir (Dalam Area Studio)');
+
+  const babel = calculateDeliveryQuote(studio, { lat: -2.13, lng: 106.4 }, area);
+  assert.equal(babel.zone, 'BANGKA_BELITUNG');
+  assert.ok(babel.fee > 0 && babel.fee <= 30000);
+  assert.equal(isInsideBangkaBelitung({ lat: -2.13, lng: 106.4 }), true);
+
+  const outside = calculateDeliveryQuote(studio, { lat: -6, lng: 106 }, area);
+  assert.equal(outside.zone, 'OUTSIDE_BANGKA_BELITUNG');
+  assert.equal(outside.fee, 50000);
+  assert.equal(isInsideBangkaBelitung({ lat: -6, lng: 106 }), false);
 });

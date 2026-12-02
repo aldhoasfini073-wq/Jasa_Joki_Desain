@@ -1,14 +1,16 @@
 import { useState } from 'react';
 import Icon from '../components/Icon.jsx';
 import MapPanel from '../components/MapPanel.jsx';
-import StatusBadge from '../components/StatusBadge.jsx';
-import { distanceInKm, estimateDeliveryFee } from '../utils/geo.js';
+import { calculateDeliveryQuote, distanceInKm } from '../utils/geo.js';
 import { formatRupiah } from '../utils/format.js';
 
 export default function ExplorePage({ db, clientLocation, userLocation, setClientLocation, onSeeCatalog }) {
   const [selectedStudio, setSelectedStudio] = useState(db.studios.find((studio) => studio.studio_id === 3) || db.studios[0]);
   const minDays = Math.min(...db.services.map((service) => service.estimated_days));
   const maxDays = Math.max(...db.services.map((service) => service.estimated_days));
+  const selectedQuote = selectedStudio
+    ? calculateDeliveryQuote(selectedStudio.location, clientLocation, selectedStudio.service_area)
+    : null;
   return (
     <div className="page-content">
       <div className="welcome-row">
@@ -33,7 +35,7 @@ export default function ExplorePage({ db, clientLocation, userLocation, setClien
               </button>;
             })}
           </div>
-          <div className="selected-studio-card"><div className="selected-studio-top"><span><span className="online-dot" /> {selectedStudio.studio_name}</span><span className="rating">★ 4.9</span></div><p>{selectedStudio.address}</p><div className="selected-fee"><span>Jemput <b>{formatRupiah(estimateDeliveryFee(distanceInKm(clientLocation, selectedStudio.location), 'JEMPUT'))}</b></span><span>Antar <b>{formatRupiah(estimateDeliveryFee(distanceInKm(clientLocation, selectedStudio.location), 'ANTAR'))}</b></span></div><div className="selected-note"><StatusBadge status="DONE" /><span>Biasanya membalas dalam 1 jam</span></div></div>
+          {selectedStudio && <div className="selected-studio-card"><div className="selected-studio-top"><span><span className="online-dot" /> {selectedStudio.studio_name}</span><span className="rating">★ 4.9</span></div><p>{selectedStudio.address}</p><div className="selected-fee"><span>Jemput <b>{formatRupiah(selectedQuote?.fee || 0)}</b></span><span>Antar <b>{formatRupiah(selectedQuote?.fee || 0)}</b></span></div><div className="selected-note"><span className="delivery-zone-badge">{selectedQuote?.zone_label}</span><span>{selectedQuote?.distance_km.toFixed(2)} km dari studio</span></div></div>}
           <div className="local-note"><span>✳</span><p><strong>Dukung kreator lokal</strong><br />Setiap pesananmu membantu usaha kreatif Pangkalpinang tumbuh.</p></div>
         </section>
       </div>

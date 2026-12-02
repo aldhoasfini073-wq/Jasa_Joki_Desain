@@ -1,7 +1,11 @@
 import Icon from '../components/Icon.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
 import { formatDate, formatRupiah, humanizeEnum } from '../utils/format.js';
-import { getPrintBriefSummary, getPrintQuantityLabel, getPrintStartingPrice } from '../utils/printPricing.js';
+import { getPrintBriefSummary, getPrintQuantityLabel, getPrintStartingPrice, getServicePrintType } from '../utils/printPricing.js';
+import { getDeliveryDetails } from '../utils/deliveryDetails.js';
+import { toWhatsAppUrl } from '../utils/phone.js';
+import { getClientDesignInfo } from '../utils/orderBrief.js';
+import { calculateDeliveryQuote } from '../utils/geo.js';
 
 export default function AdminPage({ db, onUpdatePayment, onAssignCourier }) {
   const paidTotal = db.payments.filter((payment) => payment.payment_status === 'PAID').reduce((total, payment) => total + Number(payment.amount), 0);
@@ -26,9 +30,11 @@ export default function AdminPage({ db, onUpdatePayment, onAssignCourier }) {
             const service = db.services.find((item) => item.service_id === order.service_id);
             const client = db.users.find((item) => item.user_id === order.client_id);
             const payment = db.payments.find((item) => item.order_id === order.order_id);
+            const designInfo = getClientDesignInfo(order.brief);
+            const orderPrintType = getServicePrintType(service);
             return <article className="admin-order-row" key={order.order_id}>
               <span className={`order-thumb thumb-${service?.category?.toLowerCase() || 'logo'}`}>{service?.category === 'SABLON' ? '▤' : service?.category === 'POSTER' ? '▧' : '✳'}</span>
-              <div className="admin-order-copy"><strong>#{order.order_id} · {service?.service_name}</strong><small>{client?.full_name} · {formatDate(order.created_at)}</small>{service?.print_type && service.print_type !== 'NONE' && <small>{getPrintQuantityLabel(service.print_type, order.quantity)} · {getPrintBriefSummary(order.brief)}</small>}<span><StatusBadge status={order.status} /> <StatusBadge status={payment?.payment_status || 'PENDING'} /></span></div>
+              <div className="admin-order-copy"><strong>#{order.order_id} · {service?.service_name}</strong><small>{client?.full_name} · {formatDate(order.created_at)}</small>{orderPrintType !== 'NONE' && <small>{getPrintQuantityLabel(orderPrintType, order.quantity)} · {getPrintBriefSummary(order.brief)}</small>}{designInfo.isPrintOnly && <><small><b className="print-only-badge">SIAP CETAK (FILE CLIENT)</b></small><div className="admin-design-links">{designInfo.fileUrl && <a href={designInfo.fileUrl} target="_blank" rel="noreferrer" download>Download file desain client</a>}{designInfo.link && <a href={designInfo.link} target="_blank" rel="noreferrer">Lihat tautan desain client</a>}</div></>}<span><StatusBadge status={order.status} /> <StatusBadge status={payment?.payment_status || 'PENDING'} /></span></div>
               <div className="admin-order-payment"><strong>{formatRupiah(order.total_price)}</strong>{payment ? <select aria-label={`Pembayaran pesanan ${order.order_id}`} value={payment.payment_status} onChange={(event) => onUpdatePayment(payment.payment_id, event.target.value)}>{['PENDING', 'PAID', 'FAILED'].map((status) => <option value={status} key={status}>{humanizeEnum(status)}</option>)}</select> : <small>Belum ada pembayaran</small>}</div>
             </article>;
           })}</div>
@@ -38,10 +44,18 @@ export default function AdminPage({ db, onUpdatePayment, onAssignCourier }) {
           <div className="admin-panel-heading"><div><div className="section-eyebrow">LOGISTIK</div><h2>Penugasan kurir</h2><p>Tetapkan kurir untuk setiap titik jemput atau antar.</p></div><Icon name="pin" className="admin-heading-icon" /></div>
           <div className="admin-delivery-list">{db.deliveries.length ? db.deliveries.map((delivery) => {
             const order = db.orders.find((item) => item.order_id === delivery.order_id);
+            const client = db.users.find((item) => item.user_id === order?.client_id);
             const courier = couriers.find((item) => item.user_id === delivery.courier_id);
+            const orderService = db.services.find((item) => item.service_id === order?.service_id);
+            const studio = db.studios.find((item) => item.studio_id === orderService?.studio_id);
+            const deliveryQuote = studio && delivery.location
+              ? calculateDeliveryQuote(studio.location, delivery.location, studio.service_area)
+              : null;
+            const contact = getDeliveryDetails(order?.brief, client?.phone_number);
+            const whatsAppUrl = toWhatsAppUrl(contact.phoneNumber);
             return <article className="admin-delivery-row" key={delivery.delivery_id}>
               <span className="delivery-type-icon">{delivery.delivery_type === 'JEMPUT' ? '↓' : '↑'}</span>
-              <div className="admin-delivery-copy"><strong>{humanizeEnum(delivery.delivery_type)} · #{delivery.order_id}</strong><small>{order?.brief}</small><StatusBadge status={delivery.status} /></div>
+              <div className="admin-delivery-copy"><strong>{humanizeEnum(delivery.delivery_type)} · #{delivery.order_id}</strong><small title={contact.address || order?.brief}>{contact.address || order?.brief}</small><StatusBadge status={delivery.status} />{deliveryQuote && <small>{deliveryQuote.zone_label} · {deliveryQuote.distance_km.toFixed(2)} km · Ongkir {formatRupiah(delivery.fee)}</small>}<div className="admin-delivery-links">{delivery.location && <a href={`https://www.google.com/maps?q=${delivery.location.lat},${delivery.location.lng}`} target="_blank" rel="noreferrer">Buka di Google Maps</a>}{whatsAppUrl && <a href={whatsAppUrl} target="_blank" rel="noreferrer">Hubungi via WhatsApp</a>}</div></div>
               <label className="assign-courier-label">KURIR<select aria-label={`Kurir pengiriman ${delivery.delivery_id}`} value={delivery.courier_id ?? ''} disabled={delivery.status !== 'PENDING'} onChange={(event) => onAssignCourier(delivery.delivery_id, event.target.value ? Number(event.target.value) : null)}><option value="">Belum ditugaskan</option>{couriers.map((item) => <option key={item.user_id} value={item.user_id}>{item.full_name}</option>)}</select></label>
               {courier && <span className="assigned-courier">Ditangani {courier.full_name}</span>}
             </article>;
@@ -59,7 +73,8 @@ export default function AdminPage({ db, onUpdatePayment, onAssignCourier }) {
           <div className="admin-service-list">{db.services.filter((item) => Number(item.is_active) === 1).map((service) => {
             const studio = db.studios.find((item) => item.studio_id === service.studio_id);
             const designer = db.users.find((item) => item.user_id === service.designer_id);
-            return <article className="admin-service-row" key={service.service_id}><span className="service-category-admin">{humanizeEnum(service.category)}</span><div><strong>{service.service_name}</strong><small>{studio?.studio_name} · {designer?.full_name}</small></div><span className="admin-service-price">{formatRupiah(getPrintStartingPrice(service))}<small>{service.print_type === 'POSTER' ? '/ lembar' : service.print_type === 'BANNER' ? '/ m²' : `${service.estimated_days} hari`}</small></span></article>;
+            const printType = getServicePrintType(service);
+            return <article className="admin-service-row" key={service.service_id}><span className="service-category-admin">{humanizeEnum(service.category)}</span><div><strong>{service.service_name}</strong><small>{studio?.studio_name} · {designer?.full_name}</small></div><span className="admin-service-price">{formatRupiah(getPrintStartingPrice(service))}<small>{printType === 'POSTER' ? '/ lembar' : printType === 'BANNER' ? '/ m²' : printType === 'SABLON' ? '/ kaos' : `${service.estimated_days} hari`}</small></span></article>;
           })}</div>
         </section>
       </div>

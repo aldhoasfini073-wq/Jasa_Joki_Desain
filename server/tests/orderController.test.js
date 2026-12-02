@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createOrder } from '../controllers/orderController.js';
-import { distanceInKm, estimateDeliveryFee } from '../utils/geo.js';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { createOrder, getOrders } from '../controllers/orderController.js';
+import { calculateDeliveryQuote } from '../utils/geo.js';
+import { clientDesignDirectory, removeClientDesign } from '../utils/clientDesignFiles.js';
 
 function responseRecorder() {
   return {
@@ -28,6 +31,10 @@ test('creates poster orders using server tariff and stores the print breakdown i
     print_type: 'POSTER',
     print_pricing: JSON.stringify({
       poster_rates: {
+        A4: { HVS: 100000, ART_PAPER: 120000 },
+        A3: { HVS: 150000, ART_PAPER: 180000 },
+      },
+      print_only_poster_rates: {
         A4: { HVS: 3000, ART_PAPER: 6000 },
         A3: { HVS: 6000, ART_PAPER: 12000 },
       },
@@ -62,7 +69,7 @@ test('creates poster orders using server tariff and stores the print breakdown i
   };
   const pool = {
     async execute(sql) {
-      if (sql.startsWith('SELECT user_id FROM users')) return [[{ user_id: 2 }], []];
+      if (sql.startsWith('SELECT user_id, phone_number FROM users')) return [[{ user_id: 2, phone_number: '08123456789' }], []];
       if (sql.includes('FROM services JOIN studios')) return [[service], []];
       if (sql.startsWith('SELECT orders.order_id')) return [[orderRow], []];
       throw new Error(`Unexpected SQL in test: ${sql}`);
@@ -81,7 +88,9 @@ test('creates poster orders using server tariff and stores the print breakdown i
       quantity: 2,
       deadline: '2027-01-15',
       method: 'QRIS',
-      print_spec: { size: 'A4', paper: 'HVS', needs_design: false },
+      print_spec: { size: 'A4', paper: 'HVS' },
+      print_mode: 'PRINT_ONLY',
+      design_link: 'https://drive.google.com/file/d/example',
       total_price: 1,
     },
   }, response);
@@ -91,14 +100,167 @@ test('creates poster orders using server tariff and stores the print breakdown i
   assert.equal(response.statusCode, 201);
   assert.equal(orderInsert.values[5], 6000);
   assert.match(orderInsert.values[2], /Ukuran: A4/);
-  assert.match(orderInsert.values[2], /Catatan klien:\nCetak untuk acara kampus\./);
+  assert.match(orderInsert.values[2], /\[MODE: PRINT_ONLY \/ DESAIN_CLIENT\]/);
+  assert.match(orderInsert.values[2], /\[LINK_DESAIN_CLIENT: https:\/\/drive.google.com\/file\/d\/example\]/);
+  assert.match(orderInsert.values[2], /Catatan: Cetak untuk acara kampus\./);
   assert.equal(paymentInsert.values[1], 6000);
+});
+
+test('requires a file or valid link for print-only orders', async () => {
+  const service = {
+    service_id: 7,
+    base_price: 100000,
+    min_quantity: 1,
+    is_active: 1,
+    print_type: 'POSTER',
+    print_pricing: JSON.stringify({
+      poster_rates: {
+        A4: { HVS: 100000, ART_PAPER: 120000 },
+        A3: { HVS: 150000, ART_PAPER: 180000 },
+      },
+      print_only_poster_rates: {
+        A4: { HVS: 3000, ART_PAPER: 6000 },
+        A3: { HVS: 6000, ART_PAPER: 12000 },
+      },
+    }),
+  };
+  const pool = {
+    async execute(sql) {
+      if (sql.startsWith('SELECT user_id, phone_number FROM users')) return [[{ user_id: 2, phone_number: '08123456789' }], []];
+      if (sql.includes('FROM services JOIN studios')) return [[service], []];
+      throw new Error(`Unexpected SQL in test: ${sql}`);
+    },
+  };
+  await assert.rejects(
+    () => createOrder(pool, {
+      body: {
+        client_id: 2,
+        service_id: 7,
+        brief: 'Poster acara.',
+        quantity: 1,
+        deadline: '2027-01-15',
+        method: 'QRIS',
+        print_mode: 'PRINT_ONLY',
+        print_spec: { size: 'A4', paper: 'HVS' },
+      },
+    }, responseRecorder()),
+    (error) => error.status === 400 && error.message.includes('Unggah file desain'),
+  );
+});
+
+test('designer order filtering excludes print-only client design jobs', async () => {
+  let query = '';
+  let values = [];
+  const pool = {
+    async execute(sql, params) {
+      query = sql;
+      values = params;
+      return [[], []];
+    },
+  };
+  await getOrders(pool, { query: { designer_id: '3' } }, responseRecorder());
+  assert.match(query, /orders\.brief NOT LIKE \?/);
+  assert.deepEqual(values, [3, '%[MODE: PRINT_ONLY / DESAIN_CLIENT]%']);
+});
+
+test('stores uploaded client design with the print-only order brief', async () => {
+  const inserts = [];
+  const service = {
+    service_id: 7,
+    base_price: 100000,
+    min_quantity: 1,
+    is_active: 1,
+    print_type: 'POSTER',
+    print_pricing: {
+      poster_rates: {
+        A4: { HVS: 100000, ART_PAPER: 120000 },
+        A3: { HVS: 150000, ART_PAPER: 180000 },
+      },
+      print_only_poster_rates: {
+        A4: { HVS: 3000, ART_PAPER: 6000 },
+        A3: { HVS: 6000, ART_PAPER: 12000 },
+      },
+    },
+  };
+  const connection = {
+    async beginTransaction() {},
+    async commit() {},
+    async rollback() {},
+    release() {},
+    async execute(sql, values) {
+      inserts.push({ sql, values });
+      if (sql.startsWith('INSERT INTO orders')) return [{ insertId: 35 }, []];
+      return [{}, []];
+    },
+  };
+  const pool = {
+    async execute(sql) {
+      if (sql.startsWith('SELECT user_id, phone_number FROM users')) return [[{ user_id: 2, phone_number: '08123456789' }], []];
+      if (sql.includes('FROM services JOIN studios')) return [[service], []];
+      if (sql.startsWith('SELECT orders.order_id')) return [[{
+        order_id: 35,
+        client_id: 2,
+        service_id: 7,
+        brief: inserts.find((statement) => statement.sql.startsWith('INSERT INTO orders')).values[2],
+        quantity: 1,
+        total_price: 3000,
+        status: 'PENDING',
+        studio_id: 1,
+        designer_id: 3,
+        service_name: 'Poster A4',
+        category: 'POSTER',
+        base_price: 100000,
+        estimated_days: 2,
+        studio_name: 'Studio',
+        client_name: 'Klien',
+        print_type: 'POSTER',
+        print_pricing: service.print_pricing,
+        payment_payment_id: null,
+        delivery_delivery_id: null,
+      }], []];
+      throw new Error(`Unexpected SQL in test: ${sql}`);
+    },
+    async getConnection() {
+      return connection;
+    },
+  };
+  const response = responseRecorder();
+
+  await createOrder(pool, {
+    body: {
+      client_id: 2,
+      service_id: 7,
+      brief: 'Poster acara.',
+      quantity: 1,
+      deadline: '2027-01-15',
+      method: 'QRIS',
+      print_mode: 'PRINT_ONLY',
+      print_spec: { size: 'A4', paper: 'HVS' },
+    },
+    file: {
+      originalname: 'poster-final.pdf',
+      mimetype: 'application/pdf',
+      buffer: Buffer.from('%PDF-1.7 test file'),
+    },
+  }, response);
+
+  const insertedBrief = inserts.find((statement) => statement.sql.startsWith('INSERT INTO orders')).values[2];
+  const fileUrl = insertedBrief.match(/\[FILE_DESAIN_CLIENT: ([^\]]+)\]/)?.[1];
+  try {
+    assert.equal(response.statusCode, 201);
+    assert.match(insertedBrief, /\[MODE: PRINT_ONLY \/ DESAIN_CLIENT\]/);
+    assert.match(fileUrl, /^\/uploads\/client-designs\/[0-9a-f-]+\.pdf$/i);
+    assert.deepEqual(await readFile(path.join(clientDesignDirectory, path.basename(fileUrl))), Buffer.from('%PDF-1.7 test file'));
+  } finally {
+    if (fileUrl) await removeClientDesign(fileUrl);
+  }
 });
 
 test('adds the server-calculated delivery fee to a custom banner order', async () => {
   const inserts = [];
   const studioLocation = { lat: -2.1, lng: 106.1 };
   const deliveryLocation = { lat: -2.12, lng: 106.12 };
+  const deliveryFee = calculateDeliveryQuote(studioLocation, deliveryLocation, null).fee;
   const service = {
     service_id: 8,
     base_price: 50000,
@@ -130,6 +292,11 @@ test('adds the server-calculated delivery fee to a custom banner order', async (
     quantity: 2,
     total_price: 0,
     status: 'PENDING',
+    studio_location_geojson: JSON.stringify({
+      type: 'Point',
+      coordinates: [studioLocation.lng, studioLocation.lat],
+    }),
+    studio_service_area_geojson: null,
     payment_payment_id: 10,
     payment_amount: 0,
     payment_method: 'QRIS',
@@ -141,13 +308,13 @@ test('adds the server-calculated delivery fee to a custom banner order', async (
       type: 'Point',
       coordinates: [deliveryLocation.lng, deliveryLocation.lat],
     }),
-    delivery_fee: 0,
+    delivery_fee: deliveryFee,
     delivery_status: 'PENDING',
     delivery_scheduled_at: '2027-01-15 10:00:00',
   };
   const pool = {
     async execute(sql) {
-      if (sql.startsWith('SELECT user_id FROM users')) return [[{ user_id: 2 }], []];
+      if (sql.startsWith('SELECT user_id, phone_number FROM users')) return [[{ user_id: 2, phone_number: '08123456789' }], []];
       if (sql.includes('FROM services JOIN studios')) return [[service], []];
       if (sql.startsWith('SELECT orders.order_id')) return [[orderRow], []];
       throw new Error(`Unexpected SQL in test: ${sql}`);
@@ -157,8 +324,6 @@ test('adds the server-calculated delivery fee to a custom banner order', async (
     },
   };
   const response = responseRecorder();
-  const deliveryFee = estimateDeliveryFee(distanceInKm(studioLocation, deliveryLocation), 'ANTAR');
-
   await createOrder(pool, {
     body: {
       client_id: 2,
@@ -182,4 +347,141 @@ test('adds the server-calculated delivery fee to a custom banner order', async (
   assert.equal(orderInsert.values[5], 96000 + deliveryFee);
   assert.equal(paymentInsert.values[1], 96000 + deliveryFee);
   assert.equal(deliveryInsert.values[3], deliveryFee);
+  assert.equal(response.body.delivery.zone, 'BANGKA_BELITUNG');
+  assert.equal(response.body.delivery.fee, deliveryFee);
+  assert.ok(response.body.delivery.distance_km > 0);
+});
+
+test('stores delivery address and confirmed client phone with the selected spatial point', async () => {
+  const statements = [];
+  const studioLocation = { lat: -2.1, lng: 106.1 };
+  const deliveryLocation = { lat: -2.12, lng: 106.12 };
+  const connection = {
+    async beginTransaction() {},
+    async commit() {},
+    async rollback() {},
+    release() {},
+    async execute(sql, values) {
+      statements.push({ sql, values });
+      if (sql.startsWith('INSERT INTO orders')) return [{ insertId: 44 }, []];
+      return [{}, []];
+    },
+  };
+  const pool = {
+    async execute(sql) {
+      if (sql.startsWith('SELECT user_id, phone_number FROM users')) {
+        return [[{ user_id: 2, phone_number: '0811111111' }], []];
+      }
+      if (sql.includes('FROM services JOIN studios')) {
+        return [[{
+          service_id: 9,
+          base_price: 20000,
+          min_quantity: 1,
+          is_active: 1,
+          print_type: 'NONE',
+          studio_location_geojson: JSON.stringify({
+            type: 'Point',
+            coordinates: [studioLocation.lng, studioLocation.lat],
+          }),
+        }], []];
+      }
+      if (sql.startsWith('SELECT orders.order_id')) {
+        return [[{
+          order_id: 44,
+          client_id: 2,
+          service_id: 9,
+          brief: 'Logo UMKM\n[Alamat Antar: Gang Melati 4, Kec. Taman Sari, Kota Pangkal Pinang, Kepulauan Bangka Belitung 33121 | HP: +628123456789]',
+          quantity: 1,
+          total_price: 0,
+          status: 'PENDING',
+          payment_payment_id: null,
+          delivery_delivery_id: null,
+        }], []];
+      }
+      throw new Error(`Unexpected SQL in test: ${sql}`);
+    },
+    async getConnection() {
+      return connection;
+    },
+  };
+  const response = responseRecorder();
+
+  await createOrder(pool, {
+    body: {
+      client_id: 2,
+      service_id: 9,
+      brief: 'Logo UMKM',
+      quantity: 1,
+      deadline: '2027-01-15',
+      method: 'QRIS',
+      delivery: {
+        delivery_type: 'ANTAR',
+        location: deliveryLocation,
+        scheduled_at: '2027-01-15T10:00',
+        phone_number: '+628123456789',
+        address: {
+          detail: 'Gang Melati 4',
+          district: 'Taman Sari',
+          city: 'Kota Pangkal Pinang',
+          province: 'Kepulauan Bangka Belitung',
+          postal_code: '33121',
+        },
+      },
+    },
+  }, response);
+
+  const orderInsert = statements.find((statement) => statement.sql.startsWith('INSERT INTO orders'));
+  const deliveryInsert = statements.find((statement) => statement.sql.startsWith('INSERT INTO deliveries'));
+  const userUpdate = statements.find((statement) => statement.sql.startsWith('UPDATE users SET phone_number'));
+  assert.match(orderInsert.values[2], /\[Alamat Antar: Gang Melati 4, Kec\. Taman Sari, Kota Pangkal Pinang, Kepulauan Bangka Belitung 33121 \| HP: \+628123456789\]/);
+  assert.equal(deliveryInsert.values[2], 'POINT(106.12 -2.12)');
+  assert.equal(userUpdate.values[0], '+628123456789');
+  assert.equal(userUpdate.values[1], 'POINT(106.12 -2.12)');
+});
+
+test('rejects invalid client phone numbers on delivery orders', async () => {
+  const pool = {
+    async execute(sql) {
+      if (sql.startsWith('SELECT user_id, phone_number FROM users')) {
+        return [[{ user_id: 2, phone_number: '08123456789' }], []];
+      }
+      if (sql.includes('FROM services JOIN studios')) {
+        return [[{
+          service_id: 9,
+          base_price: 20000,
+          min_quantity: 1,
+          is_active: 1,
+          print_type: 'NONE',
+          studio_location_geojson: JSON.stringify({ type: 'Point', coordinates: [106.1, -2.1] }),
+        }], []];
+      }
+      throw new Error(`Unexpected SQL in test: ${sql}`);
+    },
+    async getConnection() {
+      throw new Error('Invalid delivery phone must be rejected before starting a transaction.');
+    },
+  };
+  await assert.rejects(createOrder(pool, {
+    body: {
+      client_id: 2,
+      service_id: 9,
+      brief: 'Logo UMKM',
+      quantity: 1,
+      deadline: '2027-01-15',
+      method: 'QRIS',
+      delivery: {
+        delivery_type: 'ANTAR',
+        location: { lat: -2.12, lng: 106.12 },
+        scheduled_at: '2027-01-15T10:00',
+        phone_number: '08123',
+        address: {
+          detail: 'Gang Melati 4',
+          district: 'Taman Sari',
+          city: 'Kota Pangkal Pinang',
+          province: 'Kepulauan Bangka Belitung',
+          postal_code: '33121',
+        },
+      },
+    },
+  }, responseRecorder()), /Nomor HP harus berformat Indonesia/);
 });

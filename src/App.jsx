@@ -100,7 +100,7 @@ export default function App() {
   };
 
   const addOrder = async (form) => {
-    if (!orderService || !currentUser || !clientLocation) return false;
+    if (!orderService || !currentUser) return false;
     const saved = await performMutation(() => api.createOrder({
       client_id: currentUser.user_id,
       service_id: orderService.service_id,
@@ -108,14 +108,14 @@ export default function App() {
       quantity: form.quantity,
       deadline: form.deadline,
       method: form.method,
+      print_mode: form.print_mode,
       print_spec: form.print_spec,
-      delivery: form.deliveryType ? {
-        delivery_type: form.deliveryType,
-        location: clientLocation,
-        scheduled_at: form.scheduledAt,
-      } : null,
+      delivery: form.delivery,
+      design_file: form.design_file,
+      design_link: form.design_link,
     }));
     if (saved) {
+      if (form.delivery?.location) setClientLocation(form.delivery.location);
       setOrderService(null);
       setPage('orders');
     }
@@ -194,7 +194,7 @@ export default function App() {
         {page === 'admin' && <AdminPage db={db} onUpdatePayment={updatePayment} onAssignCourier={assignCourier} />}
         {page === 'admin-catalog' && <AdminCatalogPage db={db} onSave={saveService} onSetActive={setServiceActive} onDelete={deleteService} />}
       </main>
-      {orderService && <OrderModal key={orderService.service_id} service={orderService} studio={db.studios.find((item) => item.studio_id === orderService.studio_id)} clientLocation={clientLocation} onClose={() => setOrderService(null)} onSubmit={addOrder} />}
+      {orderService && <OrderModal key={orderService.service_id} service={orderService} studio={db.studios.find((item) => item.studio_id === orderService.studio_id)} clientLocation={clientLocation} currentUser={currentUser} onClose={() => setOrderService(null)} onSubmit={addOrder} />}
     </div>
   );
 }
