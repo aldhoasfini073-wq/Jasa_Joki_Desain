@@ -11,6 +11,7 @@ const icons = {
   chevron: <path d="m7 10 5 5 5-5" />,
   map: <><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Z" /><path d="M9 3v15M15 6v15" /></>,
   close: <><path d="m18 6-12 12M6 6l12 12" /></>,
+  logout: <><path d="M10 17l5-5-5-5M15 12H3" /><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6" /></>,
 };
 
 export default function Icon({ name, size = 18, className = '' }) {

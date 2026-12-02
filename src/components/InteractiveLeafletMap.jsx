@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import L from 'leaflet';
-import { MapContainer, Marker, Polygon, TileLayer, Tooltip, useMapEvents } from 'react-leaflet';
+import { MapContainer, Marker, Polygon, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet';
 
 const studioIcon = (selected) => L.divIcon({
   className: `leaflet-studio-marker${selected ? ' leaflet-studio-marker-selected' : ''}`,
@@ -25,6 +25,21 @@ function MapClickHandler({ onSelectLocation }) {
   return null;
 }
 
+function FitStudioBounds({ studios }) {
+  const map = useMap();
+
+  useEffect(() => {
+    const bounds = L.latLngBounds([]);
+    studios.forEach((studio) => {
+      bounds.extend([studio.location.lat, studio.location.lng]);
+      studio.service_area.forEach((point) => bounds.extend([point.lat, point.lng]));
+    });
+    if (bounds.isValid()) map.fitBounds(bounds, { padding: [18, 18], maxZoom: 12 });
+  }, [map, studios]);
+
+  return null;
+}
+
 export default function InteractiveLeafletMap({ studios, clientLocation, setClientLocation, selectedStudio, setSelectedStudio, onTilesUnavailable }) {
   const [tileError, setTileError] = useState(false);
   const handleTileError = () => {
@@ -35,7 +50,7 @@ export default function InteractiveLeafletMap({ studios, clientLocation, setClie
   };
 
   return (
-    <MapContainer center={[-2.13, 106.12]} zoom={13} scrollWheelZoom={false} className="leaflet-map">
+    <MapContainer center={[-2.12, 106.11]} zoom={11} scrollWheelZoom={false} className="leaflet-map">
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -54,6 +69,7 @@ export default function InteractiveLeafletMap({ studios, clientLocation, setClie
       <Marker position={[clientLocation.lat, clientLocation.lng]} icon={clientIcon}>
         <Tooltip>Lokasi pilihanmu</Tooltip>
       </Marker>
+      <FitStudioBounds studios={studios} />
       <MapClickHandler onSelectLocation={setClientLocation} />
     </MapContainer>
   );

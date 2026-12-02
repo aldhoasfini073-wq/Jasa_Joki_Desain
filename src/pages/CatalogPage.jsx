@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
 import Icon from '../components/Icon.jsx';
 import ServiceCard from '../components/ServiceCard.jsx';
-import { categories } from '../data/mockDatabase.js';
+import { categories } from '../data/schema.js';
 import { humanizeEnum } from '../utils/format.js';
+import { getPrintStartingPrice } from '../utils/printPricing.js';
 
 export default function CatalogPage({ db, onOrder, canOrder }) {
   const [category, setCategory] = useState('ALL');
@@ -10,10 +11,11 @@ export default function CatalogPage({ db, onOrder, canOrder }) {
   const [days, setDays] = useState('ALL');
   const [maxPrice, setMaxPrice] = useState('');
   const filtered = useMemo(() => db.services.filter((service) => (
-    (category === 'ALL' || service.category === category)
+    Number(service.is_active ?? 1) === 1
+    && (category === 'ALL' || service.category === category)
     && (studio === 'ALL' || service.studio_id === Number(studio))
     && (days === 'ALL' || service.estimated_days <= Number(days))
-    && (!maxPrice || service.base_price <= Number(maxPrice))
+    && (!maxPrice || getPrintStartingPrice(service) <= Number(maxPrice))
   )), [db.services, category, studio, days, maxPrice]);
   return (
     <div className="page-content">

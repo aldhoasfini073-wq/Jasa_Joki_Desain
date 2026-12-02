@@ -1,0 +1,94 @@
+import { useMemo, useState } from 'react';
+import L from 'leaflet';
+import { MapContainer, Marker, Popup, TileLayer } from 'react-leaflet';
+import Icon from '../components/Icon.jsx';
+import StatusBadge from '../components/StatusBadge.jsx';
+import { formatDate, formatRupiah, humanizeEnum } from '../utils/format.js';
+import { getPrintQuantityLabel } from '../utils/printPricing.js';
+import 'leaflet/dist/leaflet.css';
+
+const taskIcon = L.divIcon({
+  className: 'courier-map-pin',
+  html: '<span>↗</span>',
+  iconSize: [27, 30],
+  iconAnchor: [13, 27],
+});
+
+export default function CourierPage({ db, currentUser, onClaim, onUpdateDelivery }) {
+  const [filter, setFilter] = useState('ALL');
+  const tasks = useMemo(() => db.deliveries
+    .map((delivery) => ({
+      ...delivery,
+      order: db.orders.find((order) => order.order_id === delivery.order_id),
+    }))
+    .filter((delivery) => delivery.order)
+    .filter((delivery) => delivery.courier_id === currentUser.user_id || delivery.courier_id === null)
+    .filter((delivery) => filter === 'ALL' || delivery.status === filter), [db, currentUser.user_id, filter]);
+  const activeCount = db.deliveries.filter((delivery) => delivery.courier_id === currentUser.user_id && delivery.status !== 'DONE').length;
+  const center = tasks[0]?.location || currentUser.location || { lat: -2.12, lng: 106.11 };
+
+  const nextStatus = (status) => status === 'PENDING' ? 'ON_THE_WAY' : 'DONE';
+
+  return (
+    <div className="page-content">
+      <div className="page-heading role-page-heading">
+        <div><div className="welcome-overline">RUANG KERJA KURIR</div><h1>Tugas antar-jemput <span>hari ini.</span></h1><p>Ambil tugas yang tersedia, lihat lokasi, lalu perbarui status perjalanan.</p></div>
+        <div className="order-count"><strong>{activeCount}</strong><span>tugas aktifmu</span></div>
+      </div>
+      <div className="courier-stats">
+        <div className="courier-stat"><span className="stat-icon stat-mint"><Icon name="pin" /></span><span><strong>{db.deliveries.filter((item) => item.courier_id === currentUser.user_id).length}</strong><small>Semua tugas</small></span></div>
+        <div className="courier-stat"><span className="stat-icon stat-blue"><Icon name="arrow" /></span><span><strong>{db.deliveries.filter((item) => item.courier_id === currentUser.user_id && item.status === 'ON_THE_WAY').length}</strong><small>Sedang di jalan</small></span></div>
+        <div className="courier-stat"><span className="stat-icon stat-peach"><Icon name="clock" /></span><span><strong>{db.deliveries.filter((item) => item.courier_id === null).length}</strong><small>Tugas tersedia</small></span></div>
+      </div>
+
+      <section className="courier-map-card">
+        <div className="nearby-heading"><div><div className="section-eyebrow"><Icon name="pin" size={13} /> PETA TUGAS</div><h2>Lokasi antar-jemput</h2></div><span className="courier-map-label"><i /> {tasks.length} titik</span></div>
+        <div className="courier-map">
+          <MapContainer center={[center.lat, center.lng]} zoom={12} scrollWheelZoom={false}>
+            <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
+            {tasks.map((task) => <Marker key={task.delivery_id} position={[task.location.lat, task.location.lng]} icon={taskIcon}>
+              <Popup>#{task.order_id} · {humanizeEnum(task.delivery_type)}<br />{task.order.brief}</Popup>
+            </Marker>)}
+          </MapContainer>
+        </div>
+        <div className="courier-map-caption"><span><i className="online-dot" /> Lokasi dari `deliveries.location`</span><span>Jangan mulai ANTAR sebelum order berstatus DONE.</span></div>
+      </section>
+
+      <section className="courier-tasks-card">
+        <div className="list-card-heading">
+          <div><h2>Daftar tugas</h2><span>Tugas yang ditetapkan kepadamu dan yang belum diambil</span></div>
+          <div className="courier-filters">
+            {[['ALL', 'Semua'], ['PENDING', 'Menunggu'], ['ON_THE_WAY', 'Di jalan'], ['DONE', 'Selesai']].map(([value, label]) => <button key={value} className={filter === value ? 'courier-filter-active' : ''} onClick={() => setFilter(value)}>{label}</button>)}
+          </div>
+        </div>
+        {tasks.length ? <div className="courier-task-list">{tasks.map((task) => {
+          const service = db.services.find((item) => item.service_id === task.order.service_id);
+          const studio = db.studios.find((item) => item.studio_id === service?.studio_id);
+          const itemSummary = service?.print_type && service.print_type !== 'NONE'
+            ? getPrintQuantityLabel(service.print_type, task.order.quantity)
+            : `${task.order.quantity} item`;
+          const assigned = task.courier_id === currentUser.user_id;
+          const blockedAntar = task.delivery_type === 'ANTAR' && task.order.status !== 'DONE';
+          const canStart = task.status === 'PENDING' && !blockedAntar;
+          return (
+            <article className="courier-task" key={task.delivery_id}>
+              <div className={`courier-task-icon ${task.delivery_type === 'JEMPUT' ? 'task-pickup' : 'task-dropoff'}`}><Icon name="pin" size={19} /></div>
+              <div className="courier-task-main">
+                <div className="courier-task-title"><strong>{humanizeEnum(task.delivery_type)} · Pesanan #{task.order_id}</strong><StatusBadge status={task.status} /></div>
+                <p><strong>{service?.service_name} · {itemSummary}</strong><br />{task.order.brief}</p>
+                <div className="courier-task-meta"><span><Icon name="clock" size={13} /> {formatDate(task.scheduled_at, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span><b>{formatRupiah(task.fee)}</b></div>
+                <div className="courier-route"><span><i className="route-point route-origin" />{task.delivery_type === 'ANTAR' ? studio?.studio_name : 'Titik jemput klien'}</span><Icon name="arrow" size={13} /><span><i className="route-point route-destination" />{task.delivery_type === 'ANTAR' ? 'Titik antar klien' : studio?.studio_name}</span></div>
+                {blockedAntar && <div className="route-blocked">Menunggu hasil desain: order harus DONE sebelum pengantaran dimulai.</div>}
+              </div>
+              <div className="courier-task-actions">
+                {assigned ? <button className="primary-button" disabled={task.status === 'DONE' || (!canStart && task.status === 'PENDING')} onClick={() => onUpdateDelivery(task.delivery_id, nextStatus(task.status))}>{task.status === 'PENDING' ? 'Mulai perjalanan' : task.status === 'ON_THE_WAY' ? 'Tandai selesai' : 'Selesai'}</button>
+                  : <button className="outline-button" onClick={() => onClaim(task.delivery_id, currentUser.user_id)}>Ambil tugas</button>}
+                <small>{assigned ? currentUser.full_name : 'Tugas terbuka'}</small>
+              </div>
+            </article>
+          );
+        })}</div> : <div className="empty-state compact-empty"><span>✓</span><h3>Tidak ada tugas di filter ini</h3><p>Tugas pengiriman baru akan muncul di sini.</p></div>}
+      </section>
+    </div>
+  );
+}

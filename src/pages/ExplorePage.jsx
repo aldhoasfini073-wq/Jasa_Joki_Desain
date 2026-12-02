@@ -5,8 +5,8 @@ import StatusBadge from '../components/StatusBadge.jsx';
 import { distanceInKm, estimateDeliveryFee } from '../utils/geo.js';
 import { formatRupiah } from '../utils/format.js';
 
-export default function ExplorePage({ db, clientLocation, setClientLocation, onSeeCatalog }) {
-  const [selectedStudio, setSelectedStudio] = useState(db.studios[0]);
+export default function ExplorePage({ db, clientLocation, userLocation, setClientLocation, onSeeCatalog }) {
+  const [selectedStudio, setSelectedStudio] = useState(db.studios.find((studio) => studio.studio_id === 3) || db.studios[0]);
   const minDays = Math.min(...db.services.map((service) => service.estimated_days));
   const maxDays = Math.max(...db.services.map((service) => service.estimated_days));
   return (
@@ -21,7 +21,7 @@ export default function ExplorePage({ db, clientLocation, setClientLocation, onS
         <div className="stat-card"><span className="stat-icon stat-blue"><Icon name="clock" /></span><div><strong>{minDays}–{maxDays} <small>hari</small></strong><span>Rentang pengerjaan</span></div><i className="stat-trend">Sesuai layanan</i></div>
       </div>
       <div className="explore-grid">
-        <MapPanel studios={db.studios} clientLocation={clientLocation} setClientLocation={setClientLocation} selectedStudio={selectedStudio} setSelectedStudio={setSelectedStudio} />
+        <MapPanel studios={db.studios} clientLocation={clientLocation} userLocation={userLocation} setClientLocation={setClientLocation} selectedStudio={selectedStudio} setSelectedStudio={setSelectedStudio} />
         <section className="nearby-panel">
           <div className="nearby-heading"><div><div className="section-eyebrow">PARTNER TERPILIH</div><h2>Studio di sekitarmu</h2></div><button className="text-button" onClick={onSeeCatalog}>Semua <Icon name="arrow" size={14} /></button></div>
           <div className="studio-list">

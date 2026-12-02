@@ -1,0 +1,68 @@
+import Icon from '../components/Icon.jsx';
+import StatusBadge from '../components/StatusBadge.jsx';
+import { formatDate, formatRupiah, humanizeEnum } from '../utils/format.js';
+import { getPrintBriefSummary, getPrintQuantityLabel, getPrintStartingPrice } from '../utils/printPricing.js';
+
+export default function AdminPage({ db, onUpdatePayment, onAssignCourier }) {
+  const paidTotal = db.payments.filter((payment) => payment.payment_status === 'PAID').reduce((total, payment) => total + Number(payment.amount), 0);
+  const pendingPayments = db.payments.filter((payment) => payment.payment_status === 'PENDING').length;
+  const activeDeliveries = db.deliveries.filter((delivery) => delivery.status !== 'DONE').length;
+  const couriers = db.users.filter((user) => user.role === 'COURIER');
+
+  return (
+    <div className="page-content">
+      <div className="page-heading role-page-heading"><div><div className="welcome-overline">RUANG KERJA ADMIN</div><h1>Operasional <span>RuangKarya.</span></h1><p>Pantau transaksi, partner, dan kelancaran pengiriman di satu tempat.</p></div><div className="admin-live"><i /> Data langsung dari MySQL</div></div>
+      <section className="admin-metrics">
+        <article className="admin-metric"><span className="admin-metric-icon metric-green"><Icon name="box" /></span><div><small>Total pesanan</small><strong>{db.orders.length}</strong><span>{db.orders.filter((order) => order.status === 'PENDING').length} menunggu proses</span></div></article>
+        <article className="admin-metric"><span className="admin-metric-icon metric-blue"><Icon name="grid" /></span><div><small>Pembayaran diterima</small><strong>{formatRupiah(paidTotal)}</strong><span>{pendingPayments} pembayaran menunggu</span></div></article>
+        <article className="admin-metric"><span className="admin-metric-icon metric-amber"><Icon name="pin" /></span><div><small>Pengiriman aktif</small><strong>{activeDeliveries}</strong><span>{db.deliveries.filter((item) => item.courier_id === null).length} belum ditugaskan</span></div></article>
+        <article className="admin-metric"><span className="admin-metric-icon metric-purple"><Icon name="compass" /></span><div><small>Partner & layanan</small><strong>{db.studios.length} <em>·</em> {db.services.filter((item) => Number(item.is_active) === 1).length}</strong><span>studio · layanan aktif</span></div></article>
+      </section>
+
+      <div className="admin-grid">
+        <section className="admin-panel admin-orders-panel">
+          <div className="admin-panel-heading"><div><div className="section-eyebrow">TRANSAKSI</div><h2>Pesanan & pembayaran</h2><p>Pembaruan status pembayaran langsung tersimpan.</p></div><span className="panel-counter">{db.orders.length}</span></div>
+          <div className="admin-order-list">{db.orders.map((order) => {
+            const service = db.services.find((item) => item.service_id === order.service_id);
+            const client = db.users.find((item) => item.user_id === order.client_id);
+            const payment = db.payments.find((item) => item.order_id === order.order_id);
+            return <article className="admin-order-row" key={order.order_id}>
+              <span className={`order-thumb thumb-${service?.category?.toLowerCase() || 'logo'}`}>{service?.category === 'SABLON' ? '▤' : service?.category === 'POSTER' ? '▧' : '✳'}</span>
+              <div className="admin-order-copy"><strong>#{order.order_id} · {service?.service_name}</strong><small>{client?.full_name} · {formatDate(order.created_at)}</small>{service?.print_type && service.print_type !== 'NONE' && <small>{getPrintQuantityLabel(service.print_type, order.quantity)} · {getPrintBriefSummary(order.brief)}</small>}<span><StatusBadge status={order.status} /> <StatusBadge status={payment?.payment_status || 'PENDING'} /></span></div>
+              <div className="admin-order-payment"><strong>{formatRupiah(order.total_price)}</strong>{payment ? <select aria-label={`Pembayaran pesanan ${order.order_id}`} value={payment.payment_status} onChange={(event) => onUpdatePayment(payment.payment_id, event.target.value)}>{['PENDING', 'PAID', 'FAILED'].map((status) => <option value={status} key={status}>{humanizeEnum(status)}</option>)}</select> : <small>Belum ada pembayaran</small>}</div>
+            </article>;
+          })}</div>
+        </section>
+
+        <section className="admin-panel">
+          <div className="admin-panel-heading"><div><div className="section-eyebrow">LOGISTIK</div><h2>Penugasan kurir</h2><p>Tetapkan kurir untuk setiap titik jemput atau antar.</p></div><Icon name="pin" className="admin-heading-icon" /></div>
+          <div className="admin-delivery-list">{db.deliveries.length ? db.deliveries.map((delivery) => {
+            const order = db.orders.find((item) => item.order_id === delivery.order_id);
+            const courier = couriers.find((item) => item.user_id === delivery.courier_id);
+            return <article className="admin-delivery-row" key={delivery.delivery_id}>
+              <span className="delivery-type-icon">{delivery.delivery_type === 'JEMPUT' ? '↓' : '↑'}</span>
+              <div className="admin-delivery-copy"><strong>{humanizeEnum(delivery.delivery_type)} · #{delivery.order_id}</strong><small>{order?.brief}</small><StatusBadge status={delivery.status} /></div>
+              <label className="assign-courier-label">KURIR<select aria-label={`Kurir pengiriman ${delivery.delivery_id}`} value={delivery.courier_id ?? ''} disabled={delivery.status !== 'PENDING'} onChange={(event) => onAssignCourier(delivery.delivery_id, event.target.value ? Number(event.target.value) : null)}><option value="">Belum ditugaskan</option>{couriers.map((item) => <option key={item.user_id} value={item.user_id}>{item.full_name}</option>)}</select></label>
+              {courier && <span className="assigned-courier">Ditangani {courier.full_name}</span>}
+            </article>;
+          }) : <p className="admin-empty">Belum ada data pengiriman.</p>}</div>
+        </section>
+      </div>
+
+      <div className="admin-grid admin-reference-grid">
+        <section className="admin-panel">
+          <div className="admin-panel-heading"><div><div className="section-eyebrow">PARTNER TERDAFTAR</div><h2>Studio & jangkauan</h2><p>Koordinat studio dan jumlah titik area layanan.</p></div></div>
+          <div className="admin-studio-list">{db.studios.map((studio) => <article className="admin-studio-row" key={studio.studio_id}><span className="studio-avatar studio-avatar-1">✳</span><div><strong>{studio.studio_name}</strong><small>{studio.address}</small><span><Icon name="pin" size={12} /> {studio.location.lat.toFixed(5)}, {studio.location.lng.toFixed(5)} <b>·</b> {studio.service_area.length} titik polygon</span></div></article>)}</div>
+        </section>
+        <section className="admin-panel">
+          <div className="admin-panel-heading"><div><div className="section-eyebrow">KATALOG AKTIF</div><h2>Layanan per studio</h2><p>Harga dan estimasi bersumber dari tabel services.</p></div></div>
+          <div className="admin-service-list">{db.services.filter((item) => Number(item.is_active) === 1).map((service) => {
+            const studio = db.studios.find((item) => item.studio_id === service.studio_id);
+            const designer = db.users.find((item) => item.user_id === service.designer_id);
+            return <article className="admin-service-row" key={service.service_id}><span className="service-category-admin">{humanizeEnum(service.category)}</span><div><strong>{service.service_name}</strong><small>{studio?.studio_name} · {designer?.full_name}</small></div><span className="admin-service-price">{formatRupiah(getPrintStartingPrice(service))}<small>{service.print_type === 'POSTER' ? '/ lembar' : service.print_type === 'BANNER' ? '/ m²' : `${service.estimated_days} hari`}</small></span></article>;
+          })}</div>
+        </section>
+      </div>
+    </div>
+  );
+}

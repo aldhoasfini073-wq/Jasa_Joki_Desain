@@ -11,7 +11,7 @@ function polygonPoints(area) {
   }).join(' ');
 }
 
-export default function MapPanel({ studios, clientLocation, setClientLocation, selectedStudio, setSelectedStudio }) {
+export default function MapPanel({ studios, clientLocation, userLocation, setClientLocation, selectedStudio, setSelectedStudio }) {
   const coverage = useMemo(() => selectedStudio?.service_area || [], [selectedStudio]);
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
   const [tilesUnavailable, setTilesUnavailable] = useState(false);
@@ -49,7 +49,7 @@ export default function MapPanel({ studios, clientLocation, setClientLocation, s
           <h2>Studio kreatif di dekatmu</h2>
           <p>Pilih titik di peta untuk cek jangkauan layanan.</p>
         </div>
-        <button className="map-location-button" onClick={() => setClientLocation({ lat: -2.1312, lng: 106.1168 })}><span className="location-dot" /> Posisi saya</button>
+        <button className="map-location-button" onClick={() => userLocation && setClientLocation(userLocation)} disabled={!userLocation}><span className="location-dot" /> Posisi saya</button>
       </div>
       <div className={`map-area ${showFallback ? 'map-area-fallback' : 'map-area-leaflet'}`} onClick={showFallback ? updateLocation : undefined} role="application" tabIndex={0} aria-label="Pilih lokasi klien pada peta" onKeyDown={showFallback ? (event) => { if (event.key === 'Enter' || event.key === ' ') setClientLocation(fromMapPosition(50, 50)); } : undefined}>
         {showFallback ? <>

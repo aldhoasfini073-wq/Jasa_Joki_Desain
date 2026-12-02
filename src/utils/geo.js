@@ -29,14 +29,14 @@ export function estimateDeliveryFee(distance, deliveryType) {
 
 export function toMapPosition(point) {
   return {
-    x: 8 + ((point.lng - 106.085) / 0.075) * 84,
-    y: 8 + ((-2.105 - point.lat) / 0.065) * 84,
+    x: 8 + ((point.lng - 106.045) / 0.145) * 84,
+    y: 8 + ((-2.045 - point.lat) / 0.14) * 84,
   };
 }
 
 export function fromMapPosition(xPercent, yPercent) {
   return {
-    lng: 106.085 + ((xPercent - 8) / 84) * 0.075,
-    lat: -2.105 - ((yPercent - 8) / 84) * 0.065,
+    lng: 106.045 + ((xPercent - 8) / 84) * 0.145,
+    lat: -2.045 - ((yPercent - 8) / 84) * 0.14,
   };
 }
