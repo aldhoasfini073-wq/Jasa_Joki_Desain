@@ -5,10 +5,10 @@ import { formatDate, formatRupiah, humanizeEnum } from '../utils/format.js';
 import { getPrintBriefSummary, getPrintQuantityLabel, getPrintStartingPrice, getServicePrintType } from '../utils/printPricing.js';
 import { getDeliveryDetails } from '../utils/deliveryDetails.js';
 import { toWhatsAppUrl } from '../utils/phone.js';
-import { getClientDesignInfo } from '../utils/orderBrief.js';
+import { getClientDesignInfo, getDesignReferenceInfo } from '../utils/orderBrief.js';
 import { calculateDeliveryQuote } from '../utils/geo.js';
 
-export default function AdminPage({ db, onUpdatePayment, onAssignCourier, onReviewCancellation }) {
+export default function AdminPage({ db, search = '', workspaceFilter = 'ALL', onUpdatePayment, onAssignCourier, onReviewCancellation }) {
   const [cancellationNotes, setCancellationNotes] = useState({});
   const paidTotal = db.payments.filter((payment) => payment.payment_status === 'PAID').reduce((total, payment) => total + Number(payment.amount), 0);
   const pendingPayments = db.payments.filter((payment) => payment.payment_status === 'PENDING').length;
@@ -23,7 +23,54 @@ export default function AdminPage({ db, onUpdatePayment, onAssignCourier, onRevi
       && !['CANCEL_REQUESTED', 'CANCELLED'].includes(order?.status);
   }).length;
   const couriers = db.users.filter((user) => user.role === 'COURIER');
-  const cancellationRequests = db.orders.filter((order) => order.cancel_status === 'PENDING_APPROVAL');
+  const query = search.trim().toLocaleLowerCase('id-ID');
+  const matchesSearch = (...values) => !query || values.some((value) => String(value || '').toLocaleLowerCase('id-ID').includes(query));
+  const cancellationRequests = db.orders.filter((order) => {
+    if (order.cancel_status !== 'PENDING_APPROVAL'
+      || !['ALL', 'CANCELLATION_PENDING'].includes(workspaceFilter)) return false;
+    const service = db.services.find((item) => item.service_id === order.service_id);
+    const client = db.users.find((item) => item.user_id === order.client_id);
+    return matchesSearch(order.order_id, order.cancel_reason, service?.service_name, client?.full_name, client?.phone_number);
+  });
+  const visibleOrders = db.orders.filter((order) => {
+    const service = db.services.find((item) => item.service_id === order.service_id);
+    const client = db.users.find((item) => item.user_id === order.client_id);
+    const payment = db.payments.find((item) => item.order_id === order.order_id);
+    const delivery = db.deliveries.find((item) => item.order_id === order.order_id);
+    const filterMatches = workspaceFilter === 'ALL'
+      || workspaceFilter === 'PAYMENT_PENDING' && payment?.payment_status === 'PENDING'
+      || workspaceFilter === 'CANCELLATION_PENDING' && order.cancel_status === 'PENDING_APPROVAL'
+      || workspaceFilter === 'DELIVERY_ACTIVE' && delivery && !['DONE', 'CANCELLED'].includes(delivery.status);
+    return filterMatches && matchesSearch(
+      order.order_id,
+      order.status,
+      order.brief,
+      service?.service_name,
+      service?.category,
+      client?.full_name,
+      client?.phone_number,
+      payment?.payment_status,
+    );
+  });
+  const visibleDeliveries = db.deliveries.filter((delivery) => {
+    const order = db.orders.find((item) => item.order_id === delivery.order_id);
+    const client = db.users.find((item) => item.user_id === order?.client_id);
+    const service = db.services.find((item) => item.service_id === order?.service_id);
+    const courier = couriers.find((item) => item.user_id === delivery.courier_id);
+    const filterMatches = workspaceFilter === 'ALL'
+      || workspaceFilter === 'DELIVERY_ACTIVE' && !['DONE', 'CANCELLED'].includes(delivery.status);
+    return filterMatches && matchesSearch(
+      delivery.delivery_id,
+      delivery.order_id,
+      delivery.delivery_type,
+      delivery.status,
+      order?.brief,
+      service?.service_name,
+      client?.full_name,
+      client?.phone_number,
+      courier?.full_name,
+    );
+  });
   const reviewCancellation = (orderId, action) => onReviewCancellation(
     orderId,
     action,
@@ -40,7 +87,7 @@ export default function AdminPage({ db, onUpdatePayment, onAssignCourier, onRevi
         <article className="admin-metric"><span className="admin-metric-icon metric-purple"><Icon name="compass" /></span><div><small>Partner & layanan</small><strong>{db.studios.length} <em>·</em> {db.services.filter((item) => Number(item.is_active) === 1).length}</strong><span>studio · layanan aktif</span></div></article>
       </section>
 
-      <section className="admin-panel cancellation-approval-panel">
+      <section className="admin-panel cancellation-approval-panel" id="admin-cancellations">
         <div className="admin-panel-heading">
           <div><div className="section-eyebrow">TINDAKAN ADMIN</div><h2>Persetujuan Pembatalan</h2><p>Tinjau alasan, pembayaran, dan pengiriman sebelum mengambil keputusan.</p></div>
           <span className="panel-counter">{cancellationRequests.length}</span>
@@ -76,25 +123,41 @@ export default function AdminPage({ db, onUpdatePayment, onAssignCourier, onRevi
       </section>
 
       <div className="admin-grid">
-        <section className="admin-panel admin-orders-panel">
-          <div className="admin-panel-heading"><div><div className="section-eyebrow">TRANSAKSI</div><h2>Pesanan & pembayaran</h2><p>Pembaruan status pembayaran langsung tersimpan.</p></div><span className="panel-counter">{db.orders.length}</span></div>
-          <div className="admin-order-list">{db.orders.map((order) => {
+        <section className="admin-panel admin-orders-panel" id="admin-payments">
+          <div className="admin-panel-heading"><div><div className="section-eyebrow">TRANSAKSI</div><h2>Pesanan & pembayaran</h2><p>Pembaruan status pembayaran langsung tersimpan.</p></div><span className="panel-counter">{visibleOrders.length}</span></div>
+          <div className="admin-order-list">{visibleOrders.length ? visibleOrders.map((order) => {
             const service = db.services.find((item) => item.service_id === order.service_id);
             const client = db.users.find((item) => item.user_id === order.client_id);
             const payment = db.payments.find((item) => item.order_id === order.order_id);
             const designInfo = getClientDesignInfo(order.brief);
+            const referenceInfo = getDesignReferenceInfo(order.brief);
             const orderPrintType = getServicePrintType(service);
             return <article className="admin-order-row" key={order.order_id}>
               <span className={`order-thumb thumb-${service?.category?.toLowerCase() || 'logo'}`}>{service?.category === 'SABLON' ? '▤' : service?.category === 'POSTER' ? '▧' : '✳'}</span>
-              <div className="admin-order-copy"><strong>#{order.order_id} · {service?.service_name}</strong><small>{client?.full_name} · {formatDate(order.created_at)}</small>{orderPrintType !== 'NONE' && <small>{getPrintQuantityLabel(orderPrintType, order.quantity)} · {getPrintBriefSummary(order.brief)}</small>}{designInfo.isPrintOnly && <><small><b className="print-only-badge">SIAP CETAK (FILE CLIENT)</b></small><div className="admin-design-links">{designInfo.fileUrl && <a href={designInfo.fileUrl} target="_blank" rel="noreferrer" download>Download file desain client</a>}{designInfo.link && <a href={designInfo.link} target="_blank" rel="noreferrer">Lihat tautan desain client</a>}</div></>}<span><StatusBadge status={order.status} /> <StatusBadge status={payment?.payment_status || 'PENDING'} /></span></div>
+              <div className="admin-order-copy">
+                <strong>#{order.order_id} · {service?.service_name}</strong>
+                <small>{client?.full_name} · {formatDate(order.created_at)}</small>
+                {orderPrintType !== 'NONE' && <small>{getPrintQuantityLabel(orderPrintType, order.quantity)} · {getPrintBriefSummary(order.brief)}</small>}
+                {designInfo.isPrintOnly && <><small><b className="print-only-badge">SIAP CETAK (FILE CLIENT)</b></small><div className="admin-design-links">{designInfo.fileUrl && <a href={designInfo.fileUrl} target="_blank" rel="noreferrer" download>Download file desain client</a>}{designInfo.link && <a href={designInfo.link} target="_blank" rel="noreferrer">Lihat tautan desain client</a>}</div></>}
+                {referenceInfo.hasReferences && !designInfo.isPrintOnly && <div className="admin-reference-file-links">
+                  <strong>Referensi dari Client</strong>
+                  {referenceInfo.files.map((file) => <div key={file.url}>
+                    {file.isImage && <a href={file.url} target="_blank" rel="noreferrer"><img src={file.url} alt={`Pratinjau ${file.name}`} /></a>}
+                    <a href={file.url} target="_blank" rel="noreferrer" download>{file.name} · Buka / Unduh</a>
+                  </div>)}
+                  {referenceInfo.link && <a href={referenceInfo.link} target="_blank" rel="noreferrer">Link referensi eksternal</a>}
+                  {referenceInfo.context && <small>{referenceInfo.context}</small>}
+                </div>}
+                <span><StatusBadge status={order.status} /> <StatusBadge status={payment?.payment_status || 'PENDING'} /></span>
+              </div>
               <div className="admin-order-payment"><strong>{formatRupiah(order.total_price)}</strong>{payment ? <select aria-label={`Pembayaran pesanan ${order.order_id}`} value={payment.payment_status} onChange={(event) => onUpdatePayment(payment.payment_id, event.target.value)}>{['PENDING', 'PAID', 'FAILED'].map((status) => <option value={status} key={status}>{humanizeEnum(status)}</option>)}</select> : <small>Belum ada pembayaran</small>}</div>
             </article>;
-          })}</div>
+          }) : <p className="admin-empty">Tidak ada pesanan yang cocok dengan pencarian atau filter.</p>}</div>
         </section>
 
-        <section className="admin-panel">
+        <section className="admin-panel" id="admin-deliveries">
           <div className="admin-panel-heading"><div><div className="section-eyebrow">LOGISTIK</div><h2>Penugasan kurir</h2><p>Tetapkan kurir untuk setiap titik jemput atau antar.</p></div><Icon name="pin" className="admin-heading-icon" /></div>
-          <div className="admin-delivery-list">{db.deliveries.length ? db.deliveries.map((delivery) => {
+          <div className="admin-delivery-list">{visibleDeliveries.length ? visibleDeliveries.map((delivery) => {
             const order = db.orders.find((item) => item.order_id === delivery.order_id);
             const client = db.users.find((item) => item.user_id === order?.client_id);
             const courier = couriers.find((item) => item.user_id === delivery.courier_id);
@@ -111,16 +174,16 @@ export default function AdminPage({ db, onUpdatePayment, onAssignCourier, onRevi
               <label className="assign-courier-label">KURIR<select aria-label={`Kurir pengiriman ${delivery.delivery_id}`} value={delivery.courier_id ?? ''} disabled={delivery.status !== 'PENDING'} onChange={(event) => onAssignCourier(delivery.delivery_id, event.target.value ? Number(event.target.value) : null)}><option value="">Belum ditugaskan</option>{couriers.map((item) => <option key={item.user_id} value={item.user_id}>{item.full_name}</option>)}</select></label>
               {courier && <span className="assigned-courier">Ditangani {courier.full_name}</span>}
             </article>;
-          }) : <p className="admin-empty">Belum ada data pengiriman.</p>}</div>
+          }) : <p className="admin-empty">Belum ada data pengiriman yang cocok dengan pencarian atau filter.</p>}</div>
         </section>
       </div>
 
       <div className="admin-grid admin-reference-grid">
-        <section className="admin-panel">
+        <section className="admin-panel" id="admin-studios">
           <div className="admin-panel-heading"><div><div className="section-eyebrow">PARTNER TERDAFTAR</div><h2>Studio & jangkauan</h2><p>Koordinat studio dan jumlah titik area layanan.</p></div></div>
           <div className="admin-studio-list">{db.studios.map((studio) => <article className="admin-studio-row" key={studio.studio_id}><span className="studio-avatar studio-avatar-1">✳</span><div><strong>{studio.studio_name}</strong><small>{studio.address}</small><span><Icon name="pin" size={12} /> {studio.location.lat.toFixed(5)}, {studio.location.lng.toFixed(5)} <b>·</b> {studio.service_area.length} titik polygon</span></div></article>)}</div>
         </section>
-        <section className="admin-panel">
+        <section className="admin-panel" id="admin-services">
           <div className="admin-panel-heading"><div><div className="section-eyebrow">KATALOG AKTIF</div><h2>Layanan per studio</h2><p>Harga dan estimasi bersumber dari tabel services.</p></div></div>
           <div className="admin-service-list">{db.services.filter((item) => Number(item.is_active) === 1).map((service) => {
             const studio = db.studios.find((item) => item.studio_id === service.studio_id);

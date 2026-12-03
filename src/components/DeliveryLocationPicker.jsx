@@ -44,13 +44,13 @@ export default function DeliveryLocationPicker({ studio, location, onChange, map
     <div className="delivery-map" aria-label="Peta pilih lokasi antar-jemput">
       <MapContainer center={[location.lat, location.lng]} zoom={14} scrollWheelZoom className="leaflet-map">
         <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; CARTO'
+          url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
           eventHandlers={{ tileerror: () => setTilesUnavailable(true) }}
         />
         {serviceArea.length > 2 && <Polygon
           positions={serviceArea.map((point) => [point.lat, point.lng])}
-          pathOptions={{ color: '#4f9364', weight: 2, dashArray: '7 6', fillColor: '#78ae7c', fillOpacity: 0.18 }}
+          pathOptions={{ color: '#38bdf8', weight: 2, dashArray: '7 6', fillColor: '#0ea5e9', fillOpacity: 0.14 }}
         />}
         {studio.location && <Marker position={[studio.location.lat, studio.location.lng]} icon={studioIcon}>
           <Tooltip>{studio.studio_name}</Tooltip>

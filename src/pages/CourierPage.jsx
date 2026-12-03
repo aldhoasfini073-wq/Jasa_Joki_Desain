@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import L from 'leaflet';
 import { MapContainer, Marker, Popup, TileLayer } from 'react-leaflet';
 import Icon from '../components/Icon.jsx';
@@ -17,8 +17,9 @@ const taskIcon = L.divIcon({
   iconAnchor: [13, 27],
 });
 
-export default function CourierPage({ db, currentUser, onClaim, onUpdateDelivery }) {
-  const [filter, setFilter] = useState('ALL');
+export default function CourierPage({ db, currentUser, search = '', workspaceFilter = 'ALL', onWorkspaceFilterChange = () => {}, onClaim, onUpdateDelivery }) {
+  const filter = workspaceFilter;
+  const query = search.trim().toLocaleLowerCase('id-ID');
   const cancelledOrderIds = new Set(db.orders
     .filter((order) => ['CANCEL_REQUESTED', 'CANCELLED'].includes(order.status))
     .map((order) => order.order_id));
@@ -29,7 +30,28 @@ export default function CourierPage({ db, currentUser, onClaim, onUpdateDelivery
     }))
     .filter((delivery) => delivery.order)
     .filter((delivery) => delivery.courier_id === currentUser.user_id || delivery.courier_id === null)
-    .filter((delivery) => filter === 'ALL' || delivery.status === filter), [db, currentUser.user_id, filter]);
+    .filter((delivery) => {
+      if (filter.startsWith('TYPE:')) return delivery.delivery_type === filter.slice(5);
+      return filter === 'ALL' || delivery.status === filter;
+    })
+    .filter((delivery) => {
+      if (!query) return true;
+      const service = db.services.find((item) => item.service_id === delivery.order.service_id);
+      const client = db.users.find((item) => item.user_id === delivery.order.client_id);
+      const contact = getDeliveryDetails(delivery.order.brief, client?.phone_number);
+      return [
+        delivery.order_id,
+        delivery.delivery_type,
+        delivery.status,
+        delivery.order.status,
+        delivery.order.brief,
+        service?.service_name,
+        service?.category,
+        client?.full_name,
+        client?.phone_number,
+        contact.address,
+      ].some((value) => String(value || '').toLocaleLowerCase('id-ID').includes(query));
+    }), [db, currentUser.user_id, filter, query]);
   const activeCount = db.deliveries.filter((delivery) => delivery.courier_id === currentUser.user_id
     && !['DONE', 'CANCELLED'].includes(delivery.status) && !cancelledOrderIds.has(delivery.order_id)).length;
   const availableCount = db.deliveries.filter((delivery) => delivery.courier_id === null
@@ -54,7 +76,7 @@ export default function CourierPage({ db, currentUser, onClaim, onUpdateDelivery
         <div className="nearby-heading"><div><div className="section-eyebrow"><Icon name="pin" size={13} /> PETA TUGAS</div><h2>Lokasi antar-jemput</h2></div><span className="courier-map-label"><i /> {tasks.length} titik</span></div>
         <div className="courier-map">
           <MapContainer center={[center.lat, center.lng]} zoom={12} scrollWheelZoom={false}>
-            <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
+            <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; CARTO' url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png" />
             {tasks.filter((task) => task.location).map((task) => <Marker key={task.delivery_id} position={[task.location.lat, task.location.lng]} icon={taskIcon}>
               <Popup>#{task.order_id} · {humanizeEnum(task.delivery_type)}<br />{task.order.brief}<br /><a href={`https://www.google.com/maps?q=${task.location.lat},${task.location.lng}`} target="_blank" rel="noreferrer">Buka di Google Maps</a></Popup>
             </Marker>)}
@@ -67,7 +89,10 @@ export default function CourierPage({ db, currentUser, onClaim, onUpdateDelivery
         <div className="list-card-heading">
           <div><h2>Daftar tugas</h2><span>Tugas yang ditetapkan kepadamu dan yang belum diambil</span></div>
           <div className="courier-filters">
-            {[['ALL', 'Semua'], ['PENDING', 'Menunggu'], ['ON_THE_WAY', 'Di jalan'], ['DONE', 'Selesai']].map(([value, label]) => <button key={value} className={filter === value ? 'courier-filter-active' : ''} onClick={() => setFilter(value)}>{label}</button>)}
+            {['ALL', 'PENDING', 'ON_THE_WAY', 'DONE', 'TYPE:ANTAR', 'TYPE:JEMPUT'].map((value) => {
+              const label = value === 'ALL' ? 'Semua' : value === 'TYPE:ANTAR' ? 'Antar' : value === 'TYPE:JEMPUT' ? 'Jemput' : humanizeEnum(value);
+              return <button key={value} className={filter === value ? 'courier-filter-active' : ''} onClick={() => onWorkspaceFilterChange(value)}>{label}</button>;
+            })}
           </div>
         </div>
         {tasks.length ? <div className="courier-task-list">{tasks.map((task) => {

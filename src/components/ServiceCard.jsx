@@ -5,7 +5,7 @@ import { getPrintStartingPrice, getServicePrintType } from '../utils/printPricin
 
 const categoryColors = { LOGO: 'peach', POSTER: 'lilac', UI_UX: 'blue', SOSMED: 'pink', SABLON: 'green' };
 
-export default function ServiceCard({ service, studio, onOrder, canOrder }) {
+export default function ServiceCard({ service, studio, designer, onOrder, canOrder }) {
   const className = categoryColors[service.category] || 'green';
   const printType = getServicePrintType(service);
   const [imageFailed, setImageFailed] = useState(false);
@@ -25,12 +25,12 @@ export default function ServiceCard({ service, studio, onOrder, canOrder }) {
           </div>}
       </div>
       <div className="service-info">
-        <div className="service-studio"><span className="studio-mini-mark">✳</span>{studio?.studio_name || 'Studio Lokal'}</div>
+        <div className="service-studio"><span className="studio-mini-mark">✳</span><strong>{designer?.full_name || 'Desainer Ruang Karya'}</strong><span>·</span>{studio?.studio_name || 'Studio Lokal'}</div>
         <h3>{service.service_name}</h3>
         {service.description && <p className="service-description">{service.description}</p>}
         <div className="service-meta"><span><Icon name="clock" size={14} /> {service.estimated_days} hari</span><span>Min. {service.min_quantity || 1}</span></div>
         {printType !== 'NONE' && <div className="service-print-modes">Desain + cetak <span>·</span> cetak saja</div>}
-        <div className="service-bottom"><strong>{printType !== 'NONE' ? 'Cetak saja mulai ' : ''}{formatRupiah(getPrintStartingPrice(service))}{printType === 'POSTER' ? ' / lembar' : printType === 'BANNER' ? ' / m²' : printType === 'SABLON' ? ' / kaos' : ''}</strong><button disabled={!canOrder} onClick={() => onOrder(service)}>{canOrder ? <>Pesan <Icon name="arrow" size={15} /></> : 'Klien saja'}</button></div>
+        <div className="service-bottom"><strong>{printType !== 'NONE' ? 'Cetak saja mulai ' : 'Mulai '}{formatRupiah(getPrintStartingPrice(service))}{printType === 'POSTER' ? ' / lembar' : printType === 'BANNER' ? ' / m²' : printType === 'SABLON' ? ' / kaos' : ''}</strong><button disabled={!canOrder} onClick={() => onOrder(service)}>{canOrder ? <>Pesan Sekarang <Icon name="arrow" size={15} /></> : 'Klien saja'}</button></div>
       </div>
     </article>
   );

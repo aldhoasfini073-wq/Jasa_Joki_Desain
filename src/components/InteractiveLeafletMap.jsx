@@ -52,13 +52,13 @@ export default function InteractiveLeafletMap({ studios, clientLocation, setClie
   return (
     <MapContainer center={[-2.12, 106.11]} zoom={11} scrollWheelZoom={false} className="leaflet-map">
       <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; CARTO'
+        url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
         eventHandlers={{ tileerror: handleTileError }}
       />
       {selectedStudio && <Polygon
         positions={selectedStudio.service_area.map((point) => [point.lat, point.lng])}
-        pathOptions={{ color: '#4f9364', weight: 2, dashArray: '7 6', fillColor: '#78ae7c', fillOpacity: 0.18 }}
+        pathOptions={{ color: '#38bdf8', weight: 2, dashArray: '7 6', fillColor: '#0ea5e9', fillOpacity: 0.14 }}
       />}
       {studios.map((studio) => <Marker
         key={studio.studio_id}

@@ -5,6 +5,7 @@ import { HttpError } from '../utils/http.js';
 const allowedTypes = new Map([
   ['.pdf', new Set(['application/pdf', 'application/octet-stream'])],
   ['.png', new Set(['image/png'])],
+  ['.webp', new Set(['image/webp'])],
   ['.jpg', new Set(['image/jpeg'])],
   ['.jpeg', new Set(['image/jpeg'])],
   ['.cdr', new Set(['application/octet-stream', 'application/cdr', 'image/x-coreldraw'])],
@@ -15,7 +16,7 @@ const allowedTypes = new Map([
 
 export const clientDesignUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 25 * 1024 * 1024, files: 1, fields: 12, fieldSize: 256 * 1024 },
+  limits: { fileSize: 25 * 1024 * 1024, files: 6, fields: 12, fieldSize: 256 * 1024 },
   fileFilter(_request, file, callback) {
     const extension = path.extname(file.originalname).toLowerCase();
     if (!allowedTypes.get(extension)?.has(file.mimetype)) {

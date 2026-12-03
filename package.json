@@ -11,6 +11,7 @@
     "test:api": "node --test server/tests/*.test.js",
     "db:migrate:catalog": "node server/migrations/migrate-service-catalog.js",
     "db:migrate:cancellations": "node server/migrations/migrate-order-cancellations.js",
+    "db:migrate:messages": "node server/migrations/migrate-client-messages.js",
     "build": "vite build",
     "preview": "vite preview"
   },

@@ -9,7 +9,10 @@ import { withPool } from '../utils/http.js';
 export default function ordersRoutes(pool) {
   const router = Router();
   router.get('/', withPool(pool, getOrders));
-  router.post('/', clientDesignUpload.single('design_file'), withPool(pool, createOrder));
+  router.post('/', clientDesignUpload.fields([
+    { name: 'design_file', maxCount: 1 },
+    { name: 'reference_files', maxCount: 5 },
+  ]), withPool(pool, createOrder));
   router.patch('/:id/status', withPool(pool, updateOrderStatus));
   router.patch('/:id/deliverable', finalDesignUpload.single('file'), withPool(pool, saveOrderDeliverable));
   router.post('/:orderId/request-cancel', withPool(pool, requestCancellation));

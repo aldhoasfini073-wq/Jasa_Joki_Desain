@@ -253,7 +253,7 @@ function ServiceForm({ service, studios, designers, onClose, onSave }) {
   );
 }
 
-export default function AdminCatalogPage({ db, onSave, onSetActive, onDelete }) {
+export default function AdminCatalogPage({ db, search: globalSearch = '', onSave, onSetActive, onDelete }) {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('ALL');
   const [studio, setStudio] = useState('ALL');
@@ -263,11 +263,18 @@ export default function AdminCatalogPage({ db, onSave, onSetActive, onDelete }) 
 
   const designers = db.users.filter((user) => user.role === 'DESIGNER');
   const filteredServices = useMemo(() => db.services.filter((service) => (
-    (!search || service.service_name.toLowerCase().includes(search.trim().toLowerCase()))
+    [search, globalSearch].every((term) => {
+      const query = term.trim().toLocaleLowerCase('id-ID');
+      if (!query) return true;
+      const studioName = service.studio_name || db.studios.find((item) => item.studio_id === service.studio_id)?.studio_name;
+      const designerName = service.designer_name || designers.find((item) => item.user_id === service.designer_id)?.full_name;
+      return [service.service_name, service.description, service.category, studioName, designerName]
+        .some((value) => String(value || '').toLocaleLowerCase('id-ID').includes(query));
+    })
     && (category === 'ALL' || service.category === category)
     && (studio === 'ALL' || service.studio_id === Number(studio))
     && (activeFilter === 'ALL' || Number(service.is_active) === Number(activeFilter))
-  )), [db.services, search, category, studio, activeFilter]);
+  )), [db.services, db.studios, db.users, designers, search, globalSearch, category, studio, activeFilter]);
 
   const save = async (serviceId, data) => onSave(serviceId, data);
   const toggleActive = async (service) => {

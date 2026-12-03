@@ -24,6 +24,8 @@ function orderFormData(data) {
     if (value === undefined || value === null || key === 'design_file' && !value) continue;
     if (key === 'design_file') {
       formData.append(key, value);
+    } else if (key === 'reference_files') {
+      value.forEach((file) => formData.append(key, file));
     } else if (['delivery', 'print_spec'].includes(key) && typeof value === 'object') {
       formData.append(key, JSON.stringify(value));
     } else {
@@ -36,6 +38,9 @@ function orderFormData(data) {
 export const api = {
   getDatabase: () => request('/bootstrap'),
   login: (phone_number) => request('/auth/login', { method: 'POST', body: json({ phone_number }) }),
+  getMessages: (userId) => request(`/messages?user_id=${encodeURIComponent(userId)}`),
+  sendMessage: (data) => request('/messages', { method: 'POST', body: json(data) }),
+  getNotifications: (userId) => request(`/notifications?user_id=${encodeURIComponent(userId)}`),
   updateUserLocation: (userId, location) => request(`/users/${userId}/location`, { method: 'PATCH', body: json({ location }) }),
   createOrder: (data) => request('/orders', { method: 'POST', body: orderFormData(data) }),
   addRevision: (orderId, revision_note) => request(`/orders/${orderId}/revisions`, { method: 'POST', body: json({ revision_note }) }),

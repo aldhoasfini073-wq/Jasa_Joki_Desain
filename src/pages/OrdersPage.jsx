@@ -2,11 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import Icon from '../components/Icon.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
 import { formatDate, formatRupiah, humanizeEnum } from '../utils/format.js';
-import { getClientDesignInfo, getOrderDeliverableInfo } from '../utils/orderBrief.js';
+import { getClientDesignInfo, getDesignReferenceInfo, getOrderDeliverableInfo } from '../utils/orderBrief.js';
 import { getPrintBriefSummary, getPrintQuantityLabel, getServicePrintType } from '../utils/printPricing.js';
 import { calculateDeliveryQuote } from '../utils/geo.js';
 
-export default function OrdersPage({ db, role, currentUser, onAddRevision, onToggleRevision, onUpdateOrder, onUpdatePayment, onUpdateDelivery, onSaveDeliverable, onRequestCancellation }) {
+export default function OrdersPage({ db, role, currentUser, search = '', categoryFilter = 'ALL', onAddRevision, onToggleRevision, onUpdateOrder, onUpdatePayment, onUpdateDelivery, onSaveDeliverable, onRequestCancellation }) {
   const [selectedId, setSelectedId] = useState(null);
   const [revisionNote, setRevisionNote] = useState('');
   const [deliverableFile, setDeliverableFile] = useState(null);
@@ -18,14 +18,36 @@ export default function OrdersPage({ db, role, currentUser, onAddRevision, onTog
   const [cancelConfirmed, setCancelConfirmed] = useState(false);
   const [cancelError, setCancelError] = useState('');
   const visibleOrders = useMemo(() => {
-    if (role === 'ADMIN') return db.orders;
-    if (role === 'DESIGNER') return db.orders.filter((order) => (
+    let orders;
+    if (role === 'ADMIN') orders = db.orders;
+    else if (role === 'DESIGNER') orders = db.orders.filter((order) => (
       db.services.find((service) => service.service_id === order.service_id)?.designer_id === currentUser.user_id
       && !getClientDesignInfo(order.brief).isPrintOnly
     ));
-    if (role === 'COURIER') return db.orders.filter((order) => db.deliveries.some((delivery) => delivery.order_id === order.order_id));
-    return db.orders.filter((order) => order.client_id === currentUser.user_id);
-  }, [db, role, currentUser]);
+    else if (role === 'COURIER') orders = db.orders.filter((order) => db.deliveries.some((delivery) => delivery.order_id === order.order_id));
+    else orders = db.orders.filter((order) => order.client_id === currentUser.user_id);
+
+    const query = search.trim().toLocaleLowerCase('id-ID');
+    return orders.filter((order) => {
+      const service = db.services.find((item) => item.service_id === order.service_id);
+      const studio = db.studios.find((item) => item.studio_id === service?.studio_id);
+      const client = db.users.find((item) => item.user_id === order.client_id);
+      const payment = db.payments.find((item) => item.order_id === order.order_id);
+      const categoryMatches = role !== 'DESIGNER' || categoryFilter === 'ALL' || service?.category === categoryFilter;
+      const searchMatches = !query || [
+        order.order_id,
+        order.status,
+        order.brief,
+        service?.service_name,
+        service?.category,
+        studio?.studio_name,
+        client?.full_name,
+        client?.phone_number,
+        payment?.payment_status,
+      ].some((value) => String(value || '').toLocaleLowerCase('id-ID').includes(query));
+      return categoryMatches && searchMatches;
+    });
+  }, [db, role, currentUser, search, categoryFilter]);
   const activeOrder = visibleOrders.find((order) => order.order_id === selectedId) || visibleOrders[0] || null;
   const service = activeOrder && db.services.find((item) => item.service_id === activeOrder.service_id);
   const studio = service && db.studios.find((item) => item.studio_id === service.studio_id);
@@ -33,6 +55,7 @@ export default function OrdersPage({ db, role, currentUser, onAddRevision, onTog
   const deliveries = activeOrder ? db.deliveries.filter((item) => item.order_id === activeOrder.order_id) : [];
   const revisions = activeOrder ? db.revisions.filter((item) => item.order_id === activeOrder.order_id) : [];
   const activeDesignInfo = activeOrder ? getClientDesignInfo(activeOrder.brief) : null;
+  const activeReferenceInfo = activeOrder ? getDesignReferenceInfo(activeOrder.brief) : null;
   const activeDeliverable = activeOrder ? getOrderDeliverableInfo(activeOrder.brief) : null;
   const canProcess = role === 'DESIGNER' || role === 'ADMIN';
   const canDeliver = role === 'COURIER' || role === 'ADMIN';
@@ -163,6 +186,18 @@ export default function OrdersPage({ db, role, currentUser, onAddRevision, onTog
                 </form>}
             </section>}
           <div className="detail-section"><div className="detail-section-title"><h3>Brief pesanan</h3><span>{getServicePrintType(service) !== 'NONE' ? getPrintQuantityLabel(getServicePrintType(service), activeOrder.quantity) : `${activeOrder.quantity} ${service?.category === 'SABLON' ? 'pcs' : 'item'}`}</span></div>{activeDesignInfo?.isPrintOnly && <span className="print-only-badge">SIAP CETAK (FILE CLIENT)</span>}<p className="brief-copy">{activeOrder.brief}</p>{(activeDesignInfo?.fileUrl || activeDesignInfo?.link) && <div className="client-design-links">{activeDesignInfo.isImage && <a href={activeDesignInfo.fileUrl} target="_blank" rel="noreferrer"><img src={activeDesignInfo.fileUrl} alt="Pratinjau file desain siap cetak" /></a>}{activeDesignInfo.fileUrl && <a href={activeDesignInfo.fileUrl} target="_blank" rel="noreferrer" download>Download file desain client</a>}{activeDesignInfo.link && <a href={activeDesignInfo.link} target="_blank" rel="noreferrer">Buka tautan desain client</a>}</div>}<div className="deadline-line"><Icon name="clock" size={14} /> Deadline <strong>{formatDate(activeOrder.deadline)}</strong></div></div>
+          {activeReferenceInfo?.hasReferences && !activeDesignInfo?.isPrintOnly && <section className={`detail-section design-reference-detail ${role === 'DESIGNER' ? 'designer-reference-detail' : ''}`}>
+            <div className="detail-section-title"><h3>File Referensi dari Client</h3><span>{activeReferenceInfo.files.length} file</span></div>
+            {activeReferenceInfo.context && <p className="design-reference-context">{activeReferenceInfo.context}</p>}
+            {activeReferenceInfo.files.length > 0 && <div className="design-reference-order-files">
+              {activeReferenceInfo.files.map((file) => <article className="design-reference-order-file" key={file.url}>
+                {file.isImage && <a className="design-reference-order-preview" href={file.url} target="_blank" rel="noreferrer"><img src={file.url} alt={`Pratinjau referensi ${file.name}`} /></a>}
+                <strong title={file.name}>{file.name}</strong>
+                <div><a href={file.url} target="_blank" rel="noreferrer">Buka</a><a href={file.url} download>Unduh</a></div>
+              </article>)}
+            </div>}
+            {activeReferenceInfo.link && <a className="design-reference-external-link" href={activeReferenceInfo.link} target="_blank" rel="noreferrer">Buka link referensi eksternal</a>}
+          </section>}
           {isDigitalService && <section className="detail-section digital-deliverable-section">
             <div className="detail-section-title"><h3>Hasil desain digital</h3><span>{activeDeliverable?.fileUrl || activeDeliverable?.link ? 'Sudah dikirim' : 'Menunggu file hasil'}</span></div>
             {activeDeliverable?.fileUrl || activeDeliverable?.link

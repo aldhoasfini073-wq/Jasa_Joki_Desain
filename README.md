@@ -7,8 +7,9 @@
 3. Jalankan `npm install`.
 4. Jalankan migrasi katalog dan tarif cetak dengan `npm run db:migrate:catalog`.
 5. Jalankan migrasi persetujuan pembatalan dengan `npm run db:migrate:cancellations`.
-6. Jalankan `npm run dev:full`.
-7. Buka URL Vite yang ditampilkan (biasanya `http://localhost:5173`).
+6. Siapkan tabel inbox lintas peran dengan `npm run db:migrate:messages`.
+7. Jalankan `npm run dev:full`.
+8. Buka URL Vite yang ditampilkan (biasanya `http://localhost:5173`).
 
 Vite meneruskan request `/api` ke API lokal pada port `3001`. API memakai tabel MySQL yang sudah ada dan tidak menjalankan ulang dump secara otomatis.
 Migrasi katalog dan pembatalan bersifat aditif dan aman dijalankan ulang. Migrasi katalog menyiapkan tarif poster, banner, dan sablon; migrasi pembatalan menambahkan status order/delivery serta kolom persetujuan pada `orders`. Foto katalog disimpan di `public/uploads/services/`, file desain siap cetak klien di `public/uploads/client-designs/`, serta hasil desain final di `public/uploads/final-designs/` (folder upload tidak masuk Git).
@@ -24,7 +25,7 @@ Login saat ini mencocokkan nomor telepon dengan data `users`; dump tidak menyedi
 - `COURIER`: tugas yang ditetapkan kepadanya atau tugas terbuka; kurir dapat mengambil tugas `PENDING`.
 - `ADMIN`: metrik operasional, pembayaran, penugasan kurir, studio, dan pengelolaan katalog layanan (tambah, edit, arsip/nonaktif, dan hapus bila belum dipesan).
 
-Gunakan pemilih akun di header untuk beralih ke salah satu pengguna database saat demo. Pengiriman `ANTAR` tidak dapat dimulai sebelum order berstatus `DONE`.
+Semua peran memakai top navigation yang sama, pencarian kontekstual, menu kerja/filter, notifikasi, inbox, dan pemilih akun demo. Gunakan pemilih akun di profil untuk beralih ke pengguna database saat demo. Pengiriman `ANTAR` tidak dapat dimulai sebelum order berstatus `DONE`.
 
 ## REST API
 
@@ -51,6 +52,10 @@ Semua endpoint memakai prefix `/api` dan mengembalikan JSON.
 | PATCH | `/revisions/:revisionId` | Ubah status revisi |
 | PATCH | `/payments/:paymentId` | Perbarui status/metode pembayaran |
 | GET, PATCH | `/deliveries`, `/deliveries/:deliveryId` | Baca atau perbarui tugas antar-jemput |
+| GET, POST | `/messages?user_id=...`, `/messages` | Baca dan kirim pesan sesuai peran dan hubungan order |
+| GET | `/notifications?user_id=...` | Ringkasan notifikasi relevan untuk klien, designer, kurir, atau Admin |
+
+Inbox mengizinkan Admin berbicara dengan semua peran, Designer berbicara dengan Admin dan klien pada pesanan yang ditangani, serta Courier berbicara dengan Admin dan klien pada pengiriman yang ditugaskan. Status pesan/notifikasi yang sudah dibaca disimpan lokal di browser demo.
 
 Filter order yang didukung: `client_id`, `designer_id`, `courier_id`, dan `status`. Filter delivery yang didukung: `courier_id`, `status`, dan `delivery_type`. Endpoint status/assignment lama yang dipakai frontend tetap tersedia.
 
@@ -63,6 +68,8 @@ Checkout menyediakan 38 provinsi A–Z, daftar kabupaten/kota dan kecamatan dari
 API menggunakan parameter SQL terikat, validasi enum, transaksi MySQL untuk pembuatan order dan revisi, serta mengubah geometri MySQL ke objek `{ lat, lng }` untuk konsumen frontend. Demo login belum merupakan autentikasi atau otorisasi; endpoint manajemen belum dilindungi autentikasi ADMIN yang sesungguhnya dan jangan diekspos ke internet.
 
 Checkout cetak menyediakan mode **Desain + Cetak** (harga dasar layanan; Banner memakai harga dasar per m²) dan **Cetak Saja** (tanpa biaya joki desain). Mode Cetak Saja wajib menyertakan multipart field `design_file` (PDF, PNG, JPG/JPEG, CDR, AI, PSD, ZIP hingga 25 MB) atau `design_link` HTTP/HTTPS. File tersimpan di `/uploads/client-designs/` dan referensinya dicatat pada `orders.brief`. Tarif awal print-only: Poster A4 HVS Rp3.000/lembar, Banner Rp25.000/m², dan Sablon Rp45.000/kaos; ADMIN dapat mengubah tarif ini melalui **Kelola katalog layanan**. Jalankan `npm run db:migrate:catalog` setelah pembaruan agar layanan dan tarif yang sudah ada mendapat konfigurasi print-only.
+
+Pada pesanan **Desain + Cetak** dan layanan desain digital, CLIENT dapat melampirkan hingga 5 file referensi (JPG, JPEG, PNG, WEBP, PDF, AI, PSD, CDR, ZIP; maksimal 25 MB per file), link Pinterest/Drive/Figma, dan catatan konteks. File tersimpan di `/uploads/design-references/`; daftar referensi dicatat terstruktur di `orders.brief` dan ditampilkan pada detail pesanan Client, Designer, serta Admin. Form ini tidak ditampilkan dan file referensi ditolak pada mode **Cetak Saja**.
 
 Layanan desain digital tidak memakai kurir; hasil final dikirim online oleh desainer yang ditugaskan atau ADMIN melalui unggahan (PDF, PNG, JPG/JPEG, CDR, AI, PSD, ZIP; maksimal 100 MB) atau tautan HTTP/HTTPS seperti Google Drive. File tersimpan di `/uploads/final-designs/` dan tautan/file tercatat di `orders.brief`. Untuk layanan cetak/sablon, checkout hanya menawarkan ambil sendiri atau kurir **ANTAR**; pesanan baru tidak menerima tipe **JEMPUT**.
 

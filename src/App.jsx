@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import Sidebar from './components/Sidebar.jsx';
-import Topbar from './components/Topbar.jsx';
+import ClientTopbar from './components/ClientTopbar.jsx';
+import WorkspaceTopbar from './components/WorkspaceTopbar.jsx';
 import OrderModal from './components/OrderModal.jsx';
 import ExplorePage from './pages/ExplorePage.jsx';
 import CatalogPage from './pages/CatalogPage.jsx';
@@ -11,7 +11,6 @@ import AdminPage from './pages/AdminPage.jsx';
 import AdminCatalogPage from './pages/AdminCatalogPage.jsx';
 import { api } from './services/api.js';
 
-const pageTitles = { explore: 'Jelajah studio', catalog: 'Katalog layanan', orders: 'Pesanan saya', courier: 'Tugas pengiriman', admin: 'Ringkasan admin', 'admin-catalog': 'Kelola katalog layanan' };
 const workspaceForRole = { CLIENT: 'explore', DESIGNER: 'orders', COURIER: 'courier', ADMIN: 'admin' };
 
 export default function App() {
@@ -23,7 +22,11 @@ export default function App() {
   const [authenticatedUserId, setAuthenticatedUserId] = useState(null);
   const [clientLocation, setClientLocation] = useState(null);
   const [orderService, setOrderService] = useState(null);
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [catalogCategory, setCatalogCategory] = useState('ALL');
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [designerFilter, setDesignerFilter] = useState(null);
+  const [workspaceSearch, setWorkspaceSearch] = useState('');
+  const [workspaceFilter, setWorkspaceFilter] = useState('ALL');
 
   const refreshDatabase = async () => {
     const data = await api.getDatabase();
@@ -51,8 +54,6 @@ export default function App() {
 
   const authenticatedUser = db?.users.find((user) => user.user_id === authenticatedUserId);
   const currentUser = useMemo(() => authenticatedUser || null, [authenticatedUser]);
-  const pendingCount = db?.orders.filter((order) => order.status === 'PENDING' || order.status === 'PROCESS').length || 0;
-
   const login = async (phoneNumber) => {
     const { user } = await api.login(phoneNumber);
     setAuthenticatedUserId(user.user_id);
@@ -71,6 +72,8 @@ export default function App() {
     setPage(workspaceForRole[user.role]);
     if (user.location) setClientLocation(user.location);
     setOrderService(null);
+    setWorkspaceSearch('');
+    setWorkspaceFilter('ALL');
   };
 
   const updateClientLocation = (location) => {
@@ -84,7 +87,8 @@ export default function App() {
     setAuthenticatedUserId(null);
     setRole('CLIENT');
     setOrderService(null);
-    setSidebarOpen(false);
+    setWorkspaceSearch('');
+    setWorkspaceFilter('ALL');
   };
 
   const performMutation = async (action) => {
@@ -113,6 +117,9 @@ export default function App() {
       delivery: form.delivery,
       design_file: form.design_file,
       design_link: form.design_link,
+      reference_files: form.reference_files,
+      reference_link: form.reference_link,
+      reference_context: form.reference_context,
     }));
     if (saved) {
       if (form.delivery?.location) setClientLocation(form.delivery.location);
@@ -162,7 +169,19 @@ export default function App() {
   const deleteService = (serviceId) => performMutation(
     () => api.deleteService(serviceId),
   );
-  const changePage = (nextPage) => { setPage(nextPage); setSidebarOpen(false); };
+  const changePage = (nextPage) => { setPage(nextPage); };
+  const scrollToCatalog = () => {
+    setPage('explore');
+    requestAnimationFrame(() => document.getElementById('client-catalog')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
+  const changeCatalogCategory = (category) => {
+    setCatalogCategory(category);
+    scrollToCatalog();
+  };
+  const changeCatalogSearch = (value) => {
+    setCatalogSearch(value);
+    if (page !== 'explore') setPage('explore');
+  };
   const retryConnection = async () => {
     setIsLoading(true);
     setApiError('');
@@ -194,18 +213,58 @@ export default function App() {
   if (!authenticatedUser) return <LoginPage users={db.users} onLogin={login} />;
 
   return (
-    <div className="app-shell">
-      {sidebarOpen && <button className="mobile-scrim" aria-label="Tutup menu" onClick={() => setSidebarOpen(false)} />}
-      <Sidebar page={page} setPage={changePage} pendingCount={pendingCount} open={sidebarOpen} role={role} />
-      <main className="main-column">
-        <Topbar users={db.users} currentUser={currentUser} onUserChange={switchUser} title={page === 'orders' && role === 'DESIGNER' ? 'Antrean desain' : pageTitles[page]} onMenuClick={() => setSidebarOpen((open) => !open)} onLogout={logout} />
+    <div className={`app-shell ${role === 'CLIENT' ? 'client-app-shell' : ''}`}>
+      <main className={`main-column ${role === 'CLIENT' ? 'client-main-column' : ''}`}>
+        {role === 'CLIENT'
+          ? <ClientTopbar
+            users={db.users}
+            currentUser={currentUser}
+            db={db}
+            category={catalogCategory}
+            search={catalogSearch}
+            onCategoryChange={changeCatalogCategory}
+            onSearchChange={changeCatalogSearch}
+            onHome={() => { setPage('explore'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+            onOrders={() => changePage('orders')}
+            onUserChange={switchUser}
+            onLogout={logout}
+            onError={setApiError}
+          />
+          : <WorkspaceTopbar
+            users={db.users}
+            db={db}
+            currentUser={currentUser}
+            role={role}
+            page={page}
+            search={workspaceSearch}
+            workspaceFilter={workspaceFilter}
+            onSearchChange={setWorkspaceSearch}
+            onWorkspaceFilterChange={setWorkspaceFilter}
+            onPageChange={changePage}
+            onUserChange={switchUser}
+            onLogout={logout}
+            onError={setApiError}
+          />}
         {apiError && <div className="api-error-banner" role="alert"><span>{apiError}</span><button onClick={() => setApiError('')} aria-label="Tutup pesan">×</button></div>}
-        {page === 'explore' && <ExplorePage db={db} clientLocation={clientLocation} userLocation={currentUser.location} setClientLocation={updateClientLocation} onSeeCatalog={() => changePage('catalog')} />}
-        {page === 'catalog' && <CatalogPage db={db} onOrder={(service) => setOrderService(service)} canOrder={role === 'CLIENT'} />}
-        {page === 'orders' && <OrdersPage db={db} role={role} currentUser={currentUser} onAddRevision={addRevision} onToggleRevision={toggleRevision} onUpdateOrder={updateOrder} onUpdatePayment={updatePayment} onUpdateDelivery={updateDelivery} onSaveDeliverable={saveOrderDeliverable} onRequestCancellation={requestOrderCancellation} />}
-        {page === 'courier' && <CourierPage db={db} currentUser={currentUser} onClaim={assignCourier} onUpdateDelivery={updateDelivery} />}
-        {page === 'admin' && <AdminPage db={db} onUpdatePayment={updatePayment} onAssignCourier={assignCourier} onReviewCancellation={reviewOrderCancellation} />}
-        {page === 'admin-catalog' && <AdminCatalogPage db={db} onSave={saveService} onSetActive={setServiceActive} onDelete={deleteService} />}
+        {role === 'CLIENT' && ['explore', 'catalog'].includes(page) && <ExplorePage
+          db={db}
+          clientLocation={clientLocation}
+          userLocation={currentUser.location}
+          setClientLocation={updateClientLocation}
+          onSeeCatalog={scrollToCatalog}
+          category={catalogCategory}
+          onCategoryChange={setCatalogCategory}
+          search={catalogSearch}
+          designerFilter={designerFilter}
+          onDesignerFilterChange={setDesignerFilter}
+          onOrder={(service) => setOrderService(service)}
+        />}
+        {role !== 'CLIENT' && page === 'explore' && <ExplorePage db={db} clientLocation={clientLocation} userLocation={currentUser.location} setClientLocation={updateClientLocation} onSeeCatalog={() => changePage('catalog')} category="ALL" onCategoryChange={() => {}} search="" designerFilter={null} onDesignerFilterChange={() => {}} onOrder={(service) => setOrderService(service)} />}
+        {role !== 'CLIENT' && page === 'catalog' && <CatalogPage db={db} onOrder={(service) => setOrderService(service)} canOrder={role === 'CLIENT'} />}
+        {page === 'orders' && <OrdersPage db={db} role={role} currentUser={currentUser} search={role === 'DESIGNER' ? workspaceSearch : ''} categoryFilter={role === 'DESIGNER' ? workspaceFilter : 'ALL'} onAddRevision={addRevision} onToggleRevision={toggleRevision} onUpdateOrder={updateOrder} onUpdatePayment={updatePayment} onUpdateDelivery={updateDelivery} onSaveDeliverable={saveOrderDeliverable} onRequestCancellation={requestOrderCancellation} />}
+        {page === 'courier' && <CourierPage db={db} currentUser={currentUser} search={workspaceSearch} workspaceFilter={workspaceFilter} onWorkspaceFilterChange={setWorkspaceFilter} onClaim={assignCourier} onUpdateDelivery={updateDelivery} />}
+        {page === 'admin' && <AdminPage db={db} search={workspaceSearch} workspaceFilter={workspaceFilter} onUpdatePayment={updatePayment} onAssignCourier={assignCourier} onReviewCancellation={reviewOrderCancellation} />}
+        {page === 'admin-catalog' && <AdminCatalogPage db={db} search={workspaceSearch} onSave={saveService} onSetActive={setServiceActive} onDelete={deleteService} />}
       </main>
       {orderService && <OrderModal key={orderService.service_id} service={orderService} studio={db.studios.find((item) => item.studio_id === orderService.studio_id)} clientLocation={clientLocation} currentUser={currentUser} onClose={() => setOrderService(null)} onSubmit={addOrder} />}
     </div>

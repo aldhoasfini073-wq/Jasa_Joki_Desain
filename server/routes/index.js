@@ -3,6 +3,8 @@ import { getBootstrap } from '../controllers/dataController.js';
 import { asyncRoute, withPool } from '../utils/http.js';
 import authRoutes from './auth.js';
 import deliveriesRoutes from './deliveries.js';
+import messagesRoutes from './messages.js';
+import notificationsRoutes from './notifications.js';
 import ordersRoutes from './orders.js';
 import paymentsRoutes from './payments.js';
 import revisionsRoutes from './revisions.js';
@@ -25,5 +27,7 @@ export default function apiRoutes(pool) {
   router.use('/revisions', revisionsRoutes(pool));
   router.use('/payments', paymentsRoutes(pool));
   router.use('/deliveries', deliveriesRoutes(pool));
+  router.use('/messages', messagesRoutes(pool));
+  router.use('/notifications', notificationsRoutes(pool));
   return router;
 }

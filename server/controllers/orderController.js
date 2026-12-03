@@ -9,6 +9,7 @@ import {
 import { decodeGeometry, pointToWkt } from '../utils/geometry.js';
 import { calculatePrintOrder, createPrintBrief, parsePrintPricing } from '../utils/printPricing.js';
 import { removeClientDesign, saveClientDesign } from '../utils/clientDesignFiles.js';
+import { removeDesignReference, saveDesignReference } from '../utils/designReferenceFiles.js';
 import { removeFinalDesign, saveFinalDesign } from '../utils/finalDesignFiles.js';
 
 const orderSelect = `SELECT orders.order_id, orders.client_id, orders.service_id, orders.brief,
@@ -140,6 +141,43 @@ function validateDesignLink(value) {
   return url.href;
 }
 
+function validateReferenceLink(value) {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string' || value.length > 2048 || /[\u0000-\u001f]/.test(value)) {
+    throw new HttpError(400, 'Tautan referensi desain tidak valid.');
+  }
+  let url;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    throw new HttpError(400, 'Tautan referensi harus berupa URL lengkap.');
+  }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+    throw new HttpError(400, 'Tautan referensi harus menggunakan HTTP atau HTTPS.');
+  }
+  return url.href;
+}
+
+function validateReferenceContext(value) {
+  if (value === undefined || value === null || value === '') return '';
+  if (typeof value !== 'string' || value.trim().length > 2000) {
+    throw new HttpError(400, 'Catatan konteks referensi maksimal 2.000 karakter.');
+  }
+  return value.trim();
+}
+
+function createDesignReferencesBlock(files, link, context) {
+  if (!files.length && !link && !context) return '';
+  const lines = ['[REFERENSI_DESAIN_CLIENT]'];
+  for (const file of files) {
+    lines.push(`FILE: ${file.url} | ${encodeURIComponent(file.originalName)}`);
+  }
+  if (link) lines.push(`LINK: ${encodeURIComponent(link)}`);
+  if (context) lines.push(`CATATAN: ${encodeURIComponent(context)}`);
+  lines.push('[/REFERENSI_DESAIN_CLIENT]');
+  return lines.join('\n');
+}
+
 function getTaggedValue(brief, name) {
   const prefix = `[${name}: `;
   const line = String(brief || '').split('\n').find((item) => item.startsWith(prefix));
@@ -184,12 +222,16 @@ export async function getOrders(pool, request, response) {
 
 export async function createOrder(pool, request, response) {
   const body = request.body || {};
+  const designFile = request.files?.design_file?.[0] || request.file || null;
+  const referenceFiles = request.files?.reference_files || [];
   const {
     client_id, service_id, brief, quantity, deadline, method,
   } = body;
   const delivery = parseMultipartObject(body.delivery, 'Data antar-jemput');
   const printSpec = parseMultipartObject(body.print_spec, 'Spesifikasi cetak');
   const designLink = validateDesignLink(body.design_link);
+  const referenceLink = validateReferenceLink(body.reference_link);
+  const referenceContext = validateReferenceContext(body.reference_context);
   const clientId = parseId(client_id, 'client_id');
   const serviceId = parseId(service_id, 'service_id');
   if (typeof brief !== 'string' || !brief.trim()) throw new HttpError(400, 'Brief pesanan wajib diisi.');
@@ -223,13 +265,16 @@ export async function createOrder(pool, request, response) {
   const printMode = printType === 'NONE'
     ? 'DESIGN_PRINT'
     : assertEnum(body.print_mode || 'DESIGN_PRINT', ['DESIGN_PRINT', 'PRINT_ONLY'], 'print_mode');
-  if (printType === 'NONE' && (body.print_mode === 'PRINT_ONLY' || request.file || designLink)) {
+  if (printType === 'NONE' && (body.print_mode === 'PRINT_ONLY' || designFile || designLink)) {
     throw new HttpError(400, 'Mode cetak saja hanya tersedia untuk layanan cetak atau sablon.');
   }
-  if (printMode === 'PRINT_ONLY' && !request.file && !designLink) {
+  if (printMode === 'PRINT_ONLY' && !designFile && !designLink) {
     throw new HttpError(400, 'Unggah file desain siap cetak atau masukkan tautan file sebelum membuat pesanan.');
   }
-  if (printMode === 'DESIGN_PRINT' && (request.file || designLink)) {
+  if (printMode === 'PRINT_ONLY' && (referenceFiles.length || referenceLink || referenceContext)) {
+    throw new HttpError(400, 'Referensi desain hanya dapat dilampirkan pada pesanan yang menggunakan jasa desain.');
+  }
+  if (printMode === 'DESIGN_PRINT' && (designFile || designLink)) {
     throw new HttpError(400, 'File desain klien hanya dapat dikirim pada mode Cetak Saja.');
   }
   const printQuote = printType === 'NONE'
@@ -283,15 +328,21 @@ export async function createOrder(pool, request, response) {
     ? printQuote.total
     : Number(services[0].base_price) * orderQuantity) + deliveryFee;
   let clientDesignUrl = null;
+  const savedReferenceFiles = [];
   let connection = null;
   let orderId;
   try {
-    if (printMode === 'PRINT_ONLY' && request.file) {
-      clientDesignUrl = await saveClientDesign(request.file);
+    if (printMode === 'PRINT_ONLY' && designFile) {
+      clientDesignUrl = await saveClientDesign(designFile);
       orderBrief = createPrintBrief(brief, printQuote, printMode, { fileUrl: clientDesignUrl, link: designLink });
     } else if (printMode === 'PRINT_ONLY') {
       orderBrief = createPrintBrief(brief, printQuote, printMode, { link: designLink });
     }
+    for (const file of referenceFiles) {
+      savedReferenceFiles.push(await saveDesignReference(file));
+    }
+    const referenceBlock = createDesignReferencesBlock(savedReferenceFiles, referenceLink, referenceContext);
+    if (referenceBlock) orderBrief = `${orderBrief}\n\n${referenceBlock}`;
     connection = await pool.getConnection();
     await connection.beginTransaction();
     const [orderResult] = await connection.execute(
@@ -331,6 +382,13 @@ export async function createOrder(pool, request, response) {
         await removeClientDesign(clientDesignUrl);
       } catch (cleanupError) {
         console.error('Gagal membersihkan file desain setelah pesanan gagal:', cleanupError);
+      }
+    }
+    for (const file of savedReferenceFiles) {
+      try {
+        await removeDesignReference(file.url);
+      } catch (cleanupError) {
+        console.error('Gagal membersihkan file referensi setelah pesanan gagal:', cleanupError);
       }
     }
     throw error;

@@ -34,6 +34,12 @@ export default function OrderModal({ service, studio, clientLocation, currentUse
   const [designPreview, setDesignPreview] = useState('');
   const [designLink, setDesignLink] = useState('');
   const [isDraggingDesign, setIsDraggingDesign] = useState(false);
+  const [referenceFiles, setReferenceFiles] = useState([]);
+  const [referencePreviews, setReferencePreviews] = useState([]);
+  const [referenceFileError, setReferenceFileError] = useState('');
+  const [referenceLink, setReferenceLink] = useState('');
+  const [referenceContext, setReferenceContext] = useState('');
+  const [isDraggingReferences, setIsDraggingReferences] = useState(false);
   const [deadline, setDeadline] = useState('');
   const [method, setMethod] = useState('QRIS');
   const [deliveryType, setDeliveryType] = useState('');
@@ -73,6 +79,7 @@ export default function OrderModal({ service, studio, clientLocation, currentUse
     : null, [deliveryType, studio.location, studio.service_area, location]);
   const deliveryFee = deliveryQuote?.fee || 0;
   const printType = getServicePrintType(service);
+  const showDesignReferences = printType === 'NONE' || printMode !== 'PRINT_ONLY';
   const pricing = getPrintPricing(service.print_pricing, printType, Number(service.base_price));
   const printSpec = printType === 'POSTER'
     ? { size: posterSize, paper: posterPaper }
@@ -100,6 +107,16 @@ export default function OrderModal({ service, studio, clientLocation, currentUse
     }
   })();
   const designLinkIsInvalid = Boolean(designLink.trim()) && !designLinkIsValid;
+  const referenceLinkIsValid = (() => {
+    if (!referenceLink.trim()) return true;
+    try {
+      const link = new URL(referenceLink.trim());
+      return ['http:', 'https:'].includes(link.protocol) && !link.username && !link.password;
+    } catch {
+      return false;
+    }
+  })();
+  const referenceLinkIsInvalid = Boolean(referenceLink.trim()) && !referenceLinkIsValid;
 
   useEffect(() => {
     if (!designFile || !/^image\/(png|jpeg)$/i.test(designFile.type)) {
@@ -110,6 +127,14 @@ export default function OrderModal({ service, studio, clientLocation, currentUse
     setDesignPreview(previewUrl);
     return () => URL.revokeObjectURL(previewUrl);
   }, [designFile]);
+
+  useEffect(() => {
+    const previews = referenceFiles.map((file) => (
+      /^image\/(png|jpeg|webp)$/i.test(file.type) ? URL.createObjectURL(file) : ''
+    ));
+    setReferencePreviews(previews);
+    return () => previews.filter(Boolean).forEach((preview) => URL.revokeObjectURL(preview));
+  }, [referenceFiles]);
 
   useEffect(() => {
     let active = true;
@@ -286,6 +311,36 @@ export default function OrderModal({ service, studio, clientLocation, currentUse
     setDesignFile(file);
   };
 
+  const addReferenceFiles = (fileList) => {
+    const incomingFiles = Array.from(fileList || []);
+    const acceptedFiles = [];
+    let error = '';
+    const allowedExtensions = ['jpg', 'jpeg', 'png', 'webp', 'pdf', 'ai', 'psd', 'cdr', 'zip'];
+    incomingFiles.forEach((file) => {
+      const extension = file.name.split('.').pop()?.toLowerCase();
+      if (!allowedExtensions.includes(extension)) {
+        error = 'Format referensi harus JPG, PNG, WEBP, PDF, AI, PSD, CDR, atau ZIP.';
+        return;
+      }
+      if (file.size > 25 * 1024 * 1024) {
+        error = 'Ukuran setiap file referensi maksimal 25 MB.';
+        return;
+      }
+      if (referenceFiles.length + acceptedFiles.length >= 5) {
+        error = 'Maksimal 5 file referensi untuk satu pesanan.';
+        return;
+      }
+      acceptedFiles.push(file);
+    });
+    if (acceptedFiles.length) setReferenceFiles([...referenceFiles, ...acceptedFiles]);
+    setReferenceFileError(error);
+  };
+
+  const removeReferenceFile = (indexToRemove) => {
+    setReferenceFiles(referenceFiles.filter((_file, index) => index !== indexToRemove));
+    setReferenceFileError('');
+  };
+
   const submit = async (event) => {
     event.preventDefault();
     if (!brief.trim() || !deadline || quantity < minQuantity || (deliveryType && !scheduledAt)) return;
@@ -303,6 +358,10 @@ export default function OrderModal({ service, studio, clientLocation, currentUse
     }
     if (printMode === 'PRINT_ONLY' && designLinkIsInvalid) {
       setSubmitError('Perbaiki atau hapus tautan desain yang tidak valid.');
+      return;
+    }
+    if (showDesignReferences && referenceLinkIsInvalid) {
+      setSubmitError('Perbaiki tautan referensi atau hapus jika tidak digunakan.');
       return;
     }
     const delivery = deliveryType ? {
@@ -335,6 +394,9 @@ export default function OrderModal({ service, studio, clientLocation, currentUse
         print_mode: printMode,
         design_file: printMode === 'PRINT_ONLY' ? designFile : null,
         design_link: printMode === 'PRINT_ONLY' ? designLink.trim() : '',
+        reference_files: showDesignReferences ? referenceFiles : [],
+        reference_link: showDesignReferences ? referenceLink.trim() : '',
+        reference_context: showDesignReferences ? referenceContext.trim() : '',
       });
       if (!saved) setSubmitError('Pesanan belum tersimpan. Periksa pesan koneksi database di halaman.');
     } catch (error) {
@@ -397,6 +459,34 @@ export default function OrderModal({ service, studio, clientLocation, currentUse
               {designLink.trim() && !designLinkIsValid && <small className="field-validation-error">Masukkan tautan lengkap yang diawali http:// atau https://.</small>}
               {!designFile && !designLink.trim() && <small className="field-validation-error">Wajib unggah file atau masukkan tautan sebelum membuat pesanan.</small>}
             </div>}
+          </section>}
+          {showDesignReferences && <section className="design-reference-upload" aria-label="Referensi desain client">
+            <div className="design-reference-heading"><strong>Referensi desain untuk Designer</strong><span>Opsional · Maks. 5 file, 25 MB per file</span></div>
+            <label className={`design-reference-dropzone ${isDraggingReferences ? 'design-reference-dropzone-active' : ''}`}
+              onDragOver={(event) => { event.preventDefault(); setIsDraggingReferences(true); }}
+              onDragLeave={() => setIsDraggingReferences(false)}
+              onDrop={(event) => { event.preventDefault(); setIsDraggingReferences(false); addReferenceFiles(event.dataTransfer.files); }}>
+              <span><Icon name="box" size={20} /><strong>Tarik file referensi ke sini</strong><small>JPG, PNG, WEBP, PDF, AI, PSD, CDR, ZIP</small></span>
+              <input type="file" multiple accept=".jpg,.jpeg,.png,.webp,.pdf,.ai,.psd,.cdr,.zip,image/jpeg,image/png,image/webp,application/pdf,application/zip" onChange={(event) => { addReferenceFiles(event.target.files); event.target.value = ''; }} />
+              <b>Pilih file</b>
+            </label>
+            {referenceFiles.length > 0 && <div className="design-reference-file-list">
+              {referenceFiles.map((file, index) => <div className="design-reference-file" key={`${file.name}-${file.lastModified}-${index}`}>
+                {referencePreviews[index]
+                  ? <img src={referencePreviews[index]} alt={`Pratinjau ${file.name}`} />
+                  : <span className="design-reference-file-icon"><Icon name="box" size={17} />{file.name.split('.').pop()?.toUpperCase()}</span>}
+                <span className="design-reference-file-copy"><strong title={file.name}>{file.name}</strong><small>{(file.size / 1024 / 1024).toFixed(2)} MB</small></span>
+                <button type="button" className="text-button" onClick={() => removeReferenceFile(index)} aria-label={`Hapus ${file.name}`}>Hapus</button>
+              </div>)}
+            </div>}
+            {referenceFileError && <p className="field-validation-error" role="alert">{referenceFileError}</p>}
+            <label className="form-label">Link referensi eksternal (Pinterest, Google Drive, Figma)
+              <input type="url" maxLength="2048" value={referenceLink} onChange={(event) => setReferenceLink(event.target.value)} placeholder="https://pinterest.com/... atau https://figma.com/..." aria-invalid={referenceLinkIsInvalid} />
+            </label>
+            {referenceLinkIsInvalid && <small className="field-validation-error">Masukkan tautan lengkap yang diawali http:// atau https://.</small>}
+            <label className="form-label">Catatan konteks referensi
+              <textarea rows="2" maxLength="2000" value={referenceContext} onChange={(event) => setReferenceContext(event.target.value)} placeholder="Bagian mana yang disukai atau ingin dijadikan inspirasi?" />
+            </label>
           </section>}
           <label className="form-label">{printType === 'NONE' ? 'Brief desain / sablon' : 'Catatan atau instruksi tambahan'} <span>*</span><textarea rows="3" placeholder={printType === 'NONE' ? 'Ceritakan ide, ukuran, warna, referensi, atau detail lain...' : 'Tulis catatan bahan, warna, finishing, atau instruksi cetak lainnya...'} value={brief} onChange={(event) => setBrief(event.target.value)} required /></label>
           <div className="form-grid">
