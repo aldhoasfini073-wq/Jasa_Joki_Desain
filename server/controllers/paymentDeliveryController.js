@@ -54,6 +54,53 @@ export async function updatePayment(pool, request, response) {
   }
 }
 
+export async function confirmClientPayment(pool, request, response) {
+  const paymentId = parseId(request.params.paymentId, 'payment_id');
+  const clientId = parseId(request.body?.client_id, 'client_id');
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [rows] = await connection.execute(
+      `SELECT payments.payment_id, payments.order_id, payments.method,
+        payments.payment_status, orders.client_id, orders.design_approved_at,
+        orders.brief, orders.status AS order_status, orders.cancel_status
+       FROM payments JOIN orders ON orders.order_id = payments.order_id
+       WHERE payments.payment_id = ? FOR UPDATE`,
+      [paymentId],
+    );
+    if (!rows.length) throw new HttpError(404, 'Pembayaran tidak ditemukan.');
+    const payment = rows[0];
+    if (Number(payment.client_id) !== clientId) throw new HttpError(403, 'Pembayaran ini bukan milik akun klien tersebut.');
+    if (payment.payment_status !== 'PENDING') throw new HttpError(409, 'Pembayaran ini tidak lagi menunggu pembayaran.');
+    if (payment.method === 'COD') throw new HttpError(409, 'Pembayaran COD diselesaikan saat barang cetak diterima.');
+    if (['CANCEL_REQUESTED', 'CANCELLED'].includes(payment.order_status)
+      || payment.cancel_status === 'PENDING_APPROVAL') {
+      throw new HttpError(409, 'Pembayaran tidak dapat dilanjutkan saat pembatalan sedang diproses atau sudah disetujui.');
+    }
+    const printOnly = String(payment.brief || '').includes('[MODE: PRINT_ONLY / DESAIN_CLIENT]');
+    if (!payment.design_approved_at && !printOnly) {
+      throw new HttpError(409, 'Pembayaran dapat dilanjutkan setelah desain disetujui klien.');
+    }
+    await connection.execute(
+      `UPDATE payments SET payment_status = 'PAID',
+        paid_at = COALESCE(paid_at, CURRENT_TIMESTAMP)
+       WHERE payment_id = ?`,
+      [paymentId],
+    );
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+  const [updated] = await pool.execute(
+    'SELECT payment_id, order_id, amount, method, payment_status, paid_at FROM payments WHERE payment_id = ?',
+    [paymentId],
+  );
+  response.json(updated[0]);
+}
+
 export async function getDeliveries(pool, request, response) {
   const filters = [];
   const values = [];
@@ -94,7 +141,7 @@ async function updateDeliveryFields(pool, deliveryId, body) {
   try {
     await connection.beginTransaction();
     const [rows] = await connection.execute(
-      `SELECT deliveries.courier_id, deliveries.delivery_type, deliveries.status AS delivery_status,
+      `SELECT deliveries.order_id, deliveries.courier_id, deliveries.delivery_type, deliveries.status AS delivery_status,
         orders.status AS order_status
        FROM deliveries JOIN orders ON orders.order_id = deliveries.order_id
        WHERE deliveries.delivery_id = ? FOR UPDATE`,
@@ -134,6 +181,14 @@ async function updateDeliveryFields(pool, deliveryId, body) {
       }
       fields.push('status = ?');
       values.push(status);
+      if (delivery.delivery_type === 'ANTAR' && status === 'DONE') {
+        await connection.execute(
+          `UPDATE payments SET payment_status = 'PAID',
+            paid_at = COALESCE(paid_at, CURRENT_TIMESTAMP)
+           WHERE order_id = ? AND method = 'COD' AND payment_status = 'PENDING'`,
+          [delivery.order_id],
+        );
+      }
     }
 
     if (Object.hasOwn(body, 'scheduled_at')) {

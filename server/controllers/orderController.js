@@ -14,6 +14,7 @@ import { removeFinalDesign, saveFinalDesign } from '../utils/finalDesignFiles.js
 
 const orderSelect = `SELECT orders.order_id, orders.client_id, orders.service_id, orders.brief,
   orders.quantity, orders.deadline, orders.total_price, orders.status, orders.created_at,
+  orders.design_approved_at, orders.print_ready_at,
   orders.cancel_reason, orders.cancel_status, orders.cancel_admin_note,
   orders.cancel_requested_at, orders.cancel_reviewed_at,
   services.studio_id, services.designer_id, services.service_name, services.category,
@@ -265,6 +266,12 @@ export async function createOrder(pool, request, response) {
   const printMode = printType === 'NONE'
     ? 'DESIGN_PRINT'
     : assertEnum(body.print_mode || 'DESIGN_PRINT', ['DESIGN_PRINT', 'PRINT_ONLY'], 'print_mode');
+  if (paymentMethod === 'COD' && printType === 'NONE') {
+    throw new HttpError(400, 'COD hanya tersedia untuk layanan cetak atau sablon.');
+  }
+  if (printType !== 'NONE' && printMode === 'DESIGN_PRINT' && !delivery) {
+    throw new HttpError(400, 'Layanan desain dan cetak wajib memilih pengantaran agar dapat diteruskan ke kurir.');
+  }
   if (printType === 'NONE' && (body.print_mode === 'PRINT_ONLY' || designFile || designLink)) {
     throw new HttpError(400, 'Mode cetak saja hanya tersedia untuk layanan cetak atau sablon.');
   }
@@ -403,6 +410,23 @@ export async function createOrder(pool, request, response) {
 export async function updateOrderStatus(pool, request, response) {
   const orderId = parseId(request.params.id, 'order_id');
   const status = assertEnum(request.body?.status, ['PENDING', 'PROCESS', 'REVISION', 'DONE'], 'status');
+  const actorId = parseId(request.body?.actor_id, 'actor_id');
+  const [orders] = await pool.execute(
+    `SELECT orders.status, orders.cancel_status, services.designer_id
+     FROM orders JOIN services ON services.service_id = orders.service_id
+     WHERE orders.order_id = ?`,
+    [orderId],
+  );
+  if (!orders.length) throw new HttpError(404, 'Pesanan tidak ditemukan.');
+  const [actors] = await pool.execute('SELECT user_id, role FROM users WHERE user_id = ?', [actorId]);
+  const actor = actors[0];
+  if (!actor || (actor.role !== 'ADMIN'
+    && !(actor.role === 'DESIGNER' && Number(orders[0].designer_id) === actorId))) {
+    throw new HttpError(403, 'Hanya Admin atau Designer yang ditugaskan dapat memperbarui status pesanan.');
+  }
+  if (status === 'DONE' && actor.role === 'DESIGNER') {
+    throw new HttpError(409, 'Status DONE diberikan setelah klien menyetujui desain atau pesanan ditandai siap kirim.');
+  }
   const [result] = await pool.execute(
     `UPDATE orders SET status = ? WHERE order_id = ?
      AND status NOT IN ('CANCEL_REQUESTED', 'CANCELLED')
@@ -422,7 +446,7 @@ export async function saveOrderDeliverable(pool, request, response) {
   const actorId = parseId(request.body?.actor_id, 'actor_id');
   const [orders] = await pool.execute(
     `SELECT orders.order_id, orders.brief, orders.status, orders.cancel_status,
-      services.designer_id, services.category, services.print_type
+      orders.design_approved_at, services.designer_id, services.category, services.print_type
      FROM orders JOIN services ON services.service_id = orders.service_id
      WHERE orders.order_id = ?`,
     [orderId],
@@ -439,9 +463,11 @@ export async function saveOrderDeliverable(pool, request, response) {
     && !(actor.role === 'DESIGNER' && Number(order.designer_id) === actorId))) {
     throw new HttpError(403, 'Hanya Admin atau desainer yang ditugaskan yang dapat mengirim file hasil desain.');
   }
-  const printType = order.print_type || (order.category === 'SABLON' ? 'SABLON' : 'NONE');
-  if (printType !== 'NONE') {
-    throw new HttpError(409, 'Pengiriman file hasil desain online hanya berlaku untuk layanan desain digital.');
+  if (order.brief.includes('[MODE: PRINT_ONLY / DESAIN_CLIENT]')) {
+    throw new HttpError(409, 'Pesanan cetak saja tidak menerima hasil desain dari Designer.');
+  }
+  if (order.design_approved_at) {
+    throw new HttpError(409, 'Hasil desain tidak dapat diubah setelah disetujui klien.');
   }
 
   const previousFileUrl = getTaggedValue(order.brief, 'FILE_HASIL_DESAIN');
@@ -465,7 +491,8 @@ export async function saveOrderDeliverable(pool, request, response) {
     if (nextLink) retainedLines.push(`[LINK_HASIL_DESAIN: ${encodeURIComponent(nextLink)}]`);
     const updatedBrief = retainedLines.join('\n');
     const [result] = await pool.execute(
-      `UPDATE orders SET brief = ? WHERE order_id = ?
+      `UPDATE orders SET brief = ?, status = IF(status = 'PENDING', 'PROCESS', status)
+       WHERE order_id = ?
        AND status NOT IN ('CANCEL_REQUESTED', 'CANCELLED')
        AND cancel_status <> 'PENDING_APPROVAL'`,
       [updatedBrief, orderId],

@@ -1,13 +1,13 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import L from 'leaflet';
-import { MapContainer, Marker, Popup, TileLayer } from 'react-leaflet';
+import { MapContainer, Marker, Popup, TileLayer, useMap } from 'react-leaflet';
 import Icon from '../components/Icon.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
 import { formatDate, formatRupiah, humanizeEnum } from '../utils/format.js';
 import { getPrintQuantityLabel, getServicePrintType } from '../utils/printPricing.js';
 import { getDeliveryDetails } from '../utils/deliveryDetails.js';
 import { toWhatsAppUrl } from '../utils/phone.js';
-import { calculateDeliveryQuote } from '../utils/geo.js';
+import { calculateDeliveryQuote, normalizeMapLocation, pangkalpinangLocation } from '../utils/geo.js';
 import 'leaflet/dist/leaflet.css';
 
 const taskIcon = L.divIcon({
@@ -16,6 +16,31 @@ const taskIcon = L.divIcon({
   iconSize: [27, 30],
   iconAnchor: [13, 27],
 });
+
+const studioIcon = L.divIcon({
+  className: 'courier-studio-pin',
+  html: '<span>✳</span>',
+  iconSize: [27, 30],
+  iconAnchor: [13, 27],
+});
+
+function FitCourierBounds({ tasks, studios }) {
+  const map = useMap();
+  useEffect(() => {
+    const points = [
+      ...tasks.map((task) => task.location),
+      ...studios.map((studio) => studio.location),
+    ].filter(Boolean);
+    if (points.length > 1) {
+      map.fitBounds(points.map((point) => [point.lat, point.lng]), { padding: [28, 28], maxZoom: 13 });
+    } else if (points.length === 1) {
+      map.setView([points[0].lat, points[0].lng], 13);
+    } else {
+      map.setView([pangkalpinangLocation.lat, pangkalpinangLocation.lng], 12);
+    }
+  }, [map, tasks, studios]);
+  return null;
+}
 
 export default function CourierPage({ db, currentUser, search = '', workspaceFilter = 'ALL', onWorkspaceFilterChange = () => {}, onClaim, onUpdateDelivery }) {
   const filter = workspaceFilter;
@@ -26,6 +51,7 @@ export default function CourierPage({ db, currentUser, search = '', workspaceFil
   const tasks = useMemo(() => db.deliveries
     .map((delivery) => ({
       ...delivery,
+      location: normalizeMapLocation(delivery.location),
       order: db.orders.find((order) => order.order_id === delivery.order_id),
     }))
     .filter((delivery) => delivery.order)
@@ -56,7 +82,14 @@ export default function CourierPage({ db, currentUser, search = '', workspaceFil
     && !['DONE', 'CANCELLED'].includes(delivery.status) && !cancelledOrderIds.has(delivery.order_id)).length;
   const availableCount = db.deliveries.filter((delivery) => delivery.courier_id === null
     && delivery.status === 'PENDING' && !cancelledOrderIds.has(delivery.order_id)).length;
-  const center = tasks[0]?.location || currentUser.location || { lat: -2.12, lng: 106.11 };
+  const center = normalizeMapLocation(tasks[0]?.location || currentUser.location);
+  const mapStudios = useMemo(() => {
+    const studioIds = new Set(tasks.map((task) => (
+      db.services.find((service) => service.service_id === task.order.service_id)?.studio_id
+    )).filter(Boolean));
+    return db.studios.filter((studio) => studioIds.has(studio.studio_id))
+      .map((studio) => ({ ...studio, location: normalizeMapLocation(studio.location) }));
+  }, [db.services, db.studios, tasks]);
 
   const nextStatus = (status) => status === 'PENDING' ? 'ON_THE_WAY' : 'DONE';
 
@@ -76,10 +109,14 @@ export default function CourierPage({ db, currentUser, search = '', workspaceFil
         <div className="nearby-heading"><div><div className="section-eyebrow"><Icon name="pin" size={13} /> PETA TUGAS</div><h2>Lokasi antar-jemput</h2></div><span className="courier-map-label"><i /> {tasks.length} titik</span></div>
         <div className="courier-map">
           <MapContainer center={[center.lat, center.lng]} zoom={12} scrollWheelZoom={false}>
-            <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; CARTO' url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png" />
+            <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
+            {mapStudios.map((studio) => <Marker key={studio.studio_id} position={[studio.location.lat, studio.location.lng]} icon={studioIcon}>
+              <Popup>{studio.studio_name}<br /><a href={`https://www.google.com/maps?q=${studio.location.lat},${studio.location.lng}`} target="_blank" rel="noreferrer">Buka studio di Google Maps</a></Popup>
+            </Marker>)}
             {tasks.filter((task) => task.location).map((task) => <Marker key={task.delivery_id} position={[task.location.lat, task.location.lng]} icon={taskIcon}>
               <Popup>#{task.order_id} · {humanizeEnum(task.delivery_type)}<br />{task.order.brief}<br /><a href={`https://www.google.com/maps?q=${task.location.lat},${task.location.lng}`} target="_blank" rel="noreferrer">Buka di Google Maps</a></Popup>
             </Marker>)}
+            <FitCourierBounds tasks={tasks} studios={mapStudios} />
           </MapContainer>
         </div>
         <div className="courier-map-caption"><span><i className="online-dot" /> Lokasi dari `deliveries.location`</span><span>Jangan mulai ANTAR sebelum order berstatus DONE.</span></div>

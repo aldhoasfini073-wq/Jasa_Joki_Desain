@@ -1,4 +1,30 @@
 const radians = (degrees) => (degrees * Math.PI) / 180;
+export const pangkalpinangLocation = Object.freeze({ lat: -2.1291, lng: 106.1138 });
+
+export function normalizeMapLocation(value, fallback = pangkalpinangLocation) {
+  let location = value;
+  if (typeof value === 'string') {
+    const match = value.match(/^\s*POINT\s*\(\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s*\)\s*$/i);
+    if (match) location = { lng: Number(match[1]), lat: Number(match[2]) };
+    else {
+      try {
+        location = JSON.parse(value);
+      } catch {
+        return fallback;
+      }
+    }
+  }
+  if (Array.isArray(location)) location = { lng: location[0], lat: location[1] };
+  if (location?.type === 'Point' && Array.isArray(location.coordinates)) {
+    location = { lng: location.coordinates[0], lat: location.coordinates[1] };
+  }
+  const lat = Number(location?.lat);
+  const lng = Number(location?.lng);
+  if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+    return { lat, lng };
+  }
+  return fallback;
+}
 
 // Approximate offline bounds for the Bangka and Belitung islands.
 const babelBounds = [

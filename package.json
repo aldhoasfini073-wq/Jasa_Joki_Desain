@@ -12,6 +12,7 @@
     "db:migrate:catalog": "node server/migrations/migrate-service-catalog.js",
     "db:migrate:cancellations": "node server/migrations/migrate-order-cancellations.js",
     "db:migrate:messages": "node server/migrations/migrate-client-messages.js",
+    "db:migrate:portfolio-approval-cod": "node server/migrations/migrate-portfolio-and-approval.js",
     "build": "vite build",
     "preview": "vite preview"
   },

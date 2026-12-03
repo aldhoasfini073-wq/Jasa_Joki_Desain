@@ -1,22 +1,27 @@
 import { useEffect, useMemo, useState } from 'react';
 import Icon from '../components/Icon.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
+import DesignerPortfolioModal from '../components/DesignerPortfolioModal.jsx';
 import { formatDate, formatRupiah, humanizeEnum } from '../utils/format.js';
 import { getClientDesignInfo, getDesignReferenceInfo, getOrderDeliverableInfo } from '../utils/orderBrief.js';
 import { getPrintBriefSummary, getPrintQuantityLabel, getServicePrintType } from '../utils/printPricing.js';
 import { calculateDeliveryQuote } from '../utils/geo.js';
 
-export default function OrdersPage({ db, role, currentUser, search = '', categoryFilter = 'ALL', onAddRevision, onToggleRevision, onUpdateOrder, onUpdatePayment, onUpdateDelivery, onSaveDeliverable, onRequestCancellation }) {
+export default function OrdersPage({ db, role, currentUser, search = '', categoryFilter = 'ALL', onAddRevision, onToggleRevision, onUpdateOrder, onUpdatePayment, onUpdateDelivery, onSaveDeliverable, onRequestCancellation, onAddPortfolio, onApproveDesign, onMarkPrintReady, onConfirmPayment }) {
   const [selectedId, setSelectedId] = useState(null);
   const [revisionNote, setRevisionNote] = useState('');
   const [deliverableFile, setDeliverableFile] = useState(null);
   const [deliverableLink, setDeliverableLink] = useState('');
   const [deliverableError, setDeliverableError] = useState('');
   const [isSavingDeliverable, setIsSavingDeliverable] = useState(false);
+  const [isApprovingDesign, setIsApprovingDesign] = useState(false);
+  const [isConfirmingPayment, setIsConfirmingPayment] = useState(false);
+  const [isMarkingPrintReady, setIsMarkingPrintReady] = useState(false);
   const [showCancellationForm, setShowCancellationForm] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelConfirmed, setCancelConfirmed] = useState(false);
   const [cancelError, setCancelError] = useState('');
+  const [showPortfolioForm, setShowPortfolioForm] = useState(false);
   const visibleOrders = useMemo(() => {
     let orders;
     if (role === 'ADMIN') orders = db.orders;
@@ -60,8 +65,14 @@ export default function OrdersPage({ db, role, currentUser, search = '', categor
   const canProcess = role === 'DESIGNER' || role === 'ADMIN';
   const canDeliver = role === 'COURIER' || role === 'ADMIN';
   const isDigitalService = getServicePrintType(service) === 'NONE';
+  const isPhysicalService = getServicePrintType(service) !== 'NONE';
   const orderOnCancellationHold = ['CANCEL_REQUESTED', 'CANCELLED'].includes(activeOrder?.status)
     || activeOrder?.cancel_status === 'PENDING_APPROVAL';
+  const hasDesignOutput = Boolean(activeDeliverable?.fileUrl || activeDeliverable?.link);
+  const canReviewDesign = role === 'CLIENT' && hasDesignOutput && !activeDesignInfo?.isPrintOnly
+    && !activeOrder?.design_approved_at && !orderOnCancellationHold
+    && ['PENDING', 'PROCESS', 'REVISION'].includes(activeOrder?.status);
+  const showDeliverableSection = !activeDesignInfo?.isPrintOnly && (isDigitalService || isPhysicalService);
 
   useEffect(() => {
     setDeliverableFile(null);
@@ -126,6 +137,40 @@ export default function OrdersPage({ db, role, currentUser, search = '', categor
     }
   };
 
+  const submitRevision = async (event) => {
+    event.preventDefault();
+    if (!revisionNote.trim()) return;
+    const saved = await onAddRevision(activeOrder.order_id, revisionNote.trim());
+    if (saved) setRevisionNote('');
+  };
+
+  const approveDesign = async () => {
+    setIsApprovingDesign(true);
+    try {
+      await onApproveDesign(activeOrder.order_id);
+    } finally {
+      setIsApprovingDesign(false);
+    }
+  };
+
+  const confirmPayment = async () => {
+    setIsConfirmingPayment(true);
+    try {
+      await onConfirmPayment(payment.payment_id);
+    } finally {
+      setIsConfirmingPayment(false);
+    }
+  };
+
+  const markPrintReady = async () => {
+    setIsMarkingPrintReady(true);
+    try {
+      await onMarkPrintReady(activeOrder.order_id);
+    } finally {
+      setIsMarkingPrintReady(false);
+    }
+  };
+
   const requestOrderCancellation = async (event) => {
     event.preventDefault();
     if (!cancelReason.trim() || !cancelConfirmed) {
@@ -145,7 +190,7 @@ export default function OrdersPage({ db, role, currentUser, search = '', categor
 
   return (
     <div className="page-content">
-      <div className="page-heading orders-heading"><div><div className="welcome-overline">{role === 'DESIGNER' ? 'RUANG KERJA DESIGNER' : 'RUANG KARYAMU, TERPANTAU'}</div><h1>{role === 'DESIGNER' ? <>Antrean <span>pengerjaan desain.</span></> : <>Pesanan <span>dan progresnya.</span></>}</h1><p>{role === 'DESIGNER' ? 'Tinjau brief, deadline, dan tindak lanjuti revisi dari klien.' : 'Pantau setiap langkah pesanan dan sampaikan revisi langsung ke partner.'}</p></div><div className="order-count"><strong>{visibleOrders.length}</strong><span>{role === 'DESIGNER' ? 'tugas desain' : 'pesanan'}</span></div></div>
+      <div className="page-heading orders-heading"><div><div className="welcome-overline">{role === 'DESIGNER' ? 'RUANG KERJA DESIGNER' : 'RUANG KARYAMU, TERPANTAU'}</div><h1>{role === 'DESIGNER' ? <>Antrean <span>pengerjaan desain.</span></> : <>Pesanan <span>dan progresnya.</span></>}</h1><p>{role === 'DESIGNER' ? 'Tinjau brief, deadline, dan tindak lanjuti revisi dari klien.' : 'Pantau setiap langkah pesanan dan sampaikan revisi langsung ke partner.'}</p></div>{role === 'DESIGNER' ? <button className="primary-button" type="button" onClick={() => setShowPortfolioForm(true)}>Tambah Portofolio ke Beranda</button> : <div className="order-count"><strong>{visibleOrders.length}</strong><span>pesanan</span></div>}</div>
       <div className="order-workspace">
         <section className="orders-list-card"><div className="list-card-heading"><div><h2>Semua pesanan</h2><span>{visibleOrders.length} pesanan ditemukan</span></div><button className="filter-small"><Icon name="grid" size={14} /> Terbaru <Icon name="chevron" size={13} /></button></div>
           {visibleOrders.length ? visibleOrders.map((order) => {
@@ -165,7 +210,7 @@ export default function OrdersPage({ db, role, currentUser, search = '', categor
           <div className="detail-topline"><span>DETAIL PESANAN <b>#{activeOrder.order_id}</b></span><button className="icon-button" aria-label="Opsi"><span className="more-dots">•••</span></button></div>
           <div className="detail-service"><span className="order-thumb thumb-detail">{service?.category === 'SABLON' ? '▤' : '✳'}</span><div><h2>{service?.service_name}</h2><p>{studio?.studio_name} <i>·</i> Dipesan {formatDate(activeOrder.created_at)}</p></div></div>
           <div className="progress-track"><div className="progress-step progress-complete"><span>✓</span><small>Dipesan</small></div><div className={`progress-step ${['PROCESS', 'REVISION', 'DONE'].includes(activeOrder.status) ? 'progress-complete' : ''}`}><span>2</span><small>Dikerjakan</small></div><div className={`progress-step ${activeOrder.status === 'DONE' ? 'progress-complete' : ''}`}><span>3</span><small>Selesai</small></div></div>
-          <div className="detail-status-row"><span>Status pesanan</span><div>{canProcess && ['PENDING', 'PROCESS', 'REVISION', 'DONE'].includes(activeOrder.status) && activeOrder.cancel_status !== 'PENDING_APPROVAL' ? <select aria-label="Status pesanan" className="inline-select" value={activeOrder.status} onChange={(event) => onUpdateOrder(activeOrder.order_id, event.target.value)}>{['PENDING', 'PROCESS', 'REVISION', 'DONE'].map((item) => <option key={item} value={item}>{humanizeEnum(item)}</option>)}</select> : <StatusBadge status={activeOrder.status} />}</div></div>
+          <div className="detail-status-row"><span>Status pesanan</span><div>{(role === 'ADMIN' || role === 'DESIGNER' && ['PENDING', 'PROCESS', 'REVISION'].includes(activeOrder.status)) && ['PENDING', 'PROCESS', 'REVISION', 'DONE'].includes(activeOrder.status) && activeOrder.cancel_status !== 'PENDING_APPROVAL' ? <select aria-label="Status pesanan" className="inline-select" value={activeOrder.status} onChange={(event) => onUpdateOrder(activeOrder.order_id, event.target.value)}>{(role === 'ADMIN' ? ['PENDING', 'PROCESS', 'REVISION', 'DONE'] : ['PENDING', 'PROCESS', 'REVISION']).map((item) => <option key={item} value={item}>{humanizeEnum(item)}</option>)}</select> : <StatusBadge status={activeOrder.status} />}</div></div>
           {activeOrder.cancel_status && activeOrder.cancel_status !== 'NONE' && <div className="cancellation-status-panel">
             <StatusBadge status={activeOrder.cancel_status} />
             {activeOrder.cancel_status === 'PENDING_APPROVAL' && <p>Pengajuan pembatalan sedang menunggu keputusan Admin.</p>}
@@ -198,8 +243,8 @@ export default function OrdersPage({ db, role, currentUser, search = '', categor
             </div>}
             {activeReferenceInfo.link && <a className="design-reference-external-link" href={activeReferenceInfo.link} target="_blank" rel="noreferrer">Buka link referensi eksternal</a>}
           </section>}
-          {isDigitalService && <section className="detail-section digital-deliverable-section">
-            <div className="detail-section-title"><h3>Hasil desain digital</h3><span>{activeDeliverable?.fileUrl || activeDeliverable?.link ? 'Sudah dikirim' : 'Menunggu file hasil'}</span></div>
+          {showDeliverableSection && <section className="detail-section digital-deliverable-section">
+            <div className="detail-section-title"><h3>{isPhysicalService ? 'Preview hasil desain untuk dicetak' : 'Hasil desain digital'}</h3><span>{hasDesignOutput ? 'Sudah dikirim' : 'Menunggu file hasil'}</span></div>
             {activeDeliverable?.fileUrl || activeDeliverable?.link
               ? <div className="client-design-links">
                 {activeDeliverable.isImage && <a href={activeDeliverable.fileUrl} target="_blank" rel="noreferrer"><img src={activeDeliverable.fileUrl} alt="Pratinjau hasil desain" /></a>}
@@ -207,7 +252,7 @@ export default function OrdersPage({ db, role, currentUser, search = '', categor
                 {activeDeliverable.link && <a href={activeDeliverable.link} target="_blank" rel="noreferrer">Buka tautan hasil desain</a>}
               </div>
               : role === 'CLIENT' && <p className="digital-deliverable-pending">Desainer akan mengirim file final atau tautan Google Drive di sini setelah selesai.</p>}
-            {canProcess && <form className="digital-deliverable-form" onSubmit={saveDeliverable}>
+            {canProcess && !orderOnCancellationHold && !activeOrder.design_approved_at && <form className="digital-deliverable-form" onSubmit={saveDeliverable}>
               <label className="form-label">Unggah file final (maks. 100 MB)
                 <input type="file" accept=".pdf,.png,.jpg,.jpeg,.cdr,.ai,.psd,.zip,application/pdf,image/png,image/jpeg,application/zip" onChange={(event) => selectDeliverableFile(event.target.files[0])} />
               </label>
@@ -219,11 +264,33 @@ export default function OrdersPage({ db, role, currentUser, search = '', categor
               <button type="submit" className="outline-button" disabled={isSavingDeliverable || (!deliverableFile && !deliverableLink.trim())}>{isSavingDeliverable ? 'Menyimpan…' : 'Kirim hasil desain'}</button>
             </form>}
           </section>}
+          {canReviewDesign && <section className="design-review-actions">
+            <div><strong>Periksa hasil desain</strong><p>Setujui hasil ini atau kirim catatan yang perlu diperbaiki oleh Designer.</p></div>
+            <form className="revision-form" onSubmit={submitRevision}>
+              <textarea value={revisionNote} onChange={(event) => setRevisionNote(event.target.value)} placeholder="Tulis catatan revisi yang spesifik..." rows="2" />
+              <div className="design-review-buttons">
+                <button className="outline-button" type="submit" disabled={!revisionNote.trim()}>Ajukan Revisi</button>
+                <button className="primary-button" type="button" onClick={approveDesign} disabled={isApprovingDesign}>{isApprovingDesign ? 'Menyimpan…' : 'ACC Desain'}</button>
+              </div>
+            </form>
+          </section>}
+          {role === 'DESIGNER' && isPhysicalService && activeOrder.design_approved_at
+            && <section className="print-ready-panel">
+              <div><strong>Desain telah di-ACC klien</strong><p>Silakan cetak pesanan di {studio?.studio_name || 'studio yang ditugaskan'}, lalu teruskan ke kurir.</p></div>
+              {activeOrder.print_ready_at
+                ? <StatusBadge status="DONE" />
+                : <button className="primary-button" type="button" onClick={markPrintReady} disabled={isMarkingPrintReady || orderOnCancellationHold}>{isMarkingPrintReady ? 'Menyimpan…' : 'Tandai selesai cetak & lanjut ke kurir'}</button>}
+            </section>}
           <div className="detail-section revision-section"><div className="detail-section-title"><h3>Catatan revisi</h3><span className="revision-count">{revisions.length}</span></div>
             {revisions.length ? <div className="revision-list">{revisions.map((revision) => <div className="revision-item" key={revision.revision_id}><span className="revision-avatar">N</span><div className="revision-copy"><div><strong>{role === 'CLIENT' ? 'Kamu' : currentUser.full_name}</strong><time>{formatDate(revision.requested_at, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</time></div><p>{revision.revision_note}</p><div className="revision-action"><StatusBadge status={revision.status} />{(canProcess || role === 'CLIENT') && <button onClick={() => onToggleRevision(revision.revision_id, revision.status === 'OPEN' ? 'DONE' : 'OPEN')}>{revision.status === 'OPEN' ? 'Tandai selesai' : 'Buka kembali'}</button>}</div></div></div>)}</div> : <p className="no-revisions">Belum ada catatan revisi untuk pesanan ini.</p>}
-            {role === 'CLIENT' && <form className="revision-form" onSubmit={async (event) => { event.preventDefault(); if (!revisionNote.trim()) return; const saved = await onAddRevision(activeOrder.order_id, revisionNote.trim()); if (saved) setRevisionNote(''); }}><textarea value={revisionNote} onChange={(event) => setRevisionNote(event.target.value)} placeholder="Tulis catatan revisi..." rows="2" /><button type="submit" disabled={!revisionNote.trim()}><Icon name="plus" size={15} /> Tambah catatan</button></form>}
+            {role === 'CLIENT' && !hasDesignOutput && <p className="no-revisions">Opsi revisi akan tersedia setelah Designer mengirimkan hasil desain.</p>}
           </div>
-          <div className="detail-section payment-detail"><div className="detail-section-title"><h3>Pembayaran</h3>{payment && (role === 'ADMIN' ? <select className="inline-select" value={payment.payment_status} onChange={(event) => onUpdatePayment(payment.payment_id, event.target.value)}>{['PENDING', 'PAID', 'FAILED'].map((item) => <option key={item}>{item}</option>)}</select> : <StatusBadge status={payment?.payment_status || 'PENDING'} />)}</div><p>{payment ? `${humanizeEnum(payment.method)} · ${formatRupiah(payment.amount)}` : 'Belum ada pembayaran'}</p></div>
+          <div className="detail-section payment-detail"><div className="detail-section-title"><h3>Pembayaran</h3>{payment && (role === 'ADMIN' ? <select className="inline-select" value={payment.payment_status} onChange={(event) => onUpdatePayment(payment.payment_id, event.target.value)}>{['PENDING', 'PAID', 'FAILED'].map((item) => <option key={item}>{item}</option>)}</select> : <StatusBadge status={payment?.payment_status || 'PENDING'} />)}</div><p>{payment ? `${humanizeEnum(payment.method)} · ${formatRupiah(payment.amount)}` : 'Belum ada pembayaran'}</p>
+            {payment?.method === 'COD' && payment.payment_status === 'PENDING' && <p className="cod-payment-note">Bayar di tempat saat barang cetak diterima.</p>}
+            {role === 'CLIENT' && payment?.method !== 'COD' && payment?.payment_status === 'PENDING'
+              && (activeOrder.design_approved_at || activeDesignInfo?.isPrintOnly)
+              && <button className="primary-button payment-continue-button" type="button" onClick={confirmPayment} disabled={isConfirmingPayment}>{isConfirmingPayment ? 'Memproses…' : 'Lanjut Pembayaran'}</button>}
+          </div>
           {deliveries.map((delivery) => {
             const deliveryQuote = studio && delivery.location
               ? calculateDeliveryQuote(studio.location, delivery.location, studio.service_area)
@@ -232,6 +299,7 @@ export default function OrdersPage({ db, role, currentUser, search = '', categor
           })}
         </section>}
       </div>
+      {showPortfolioForm && <DesignerPortfolioModal designer={currentUser} onClose={() => setShowPortfolioForm(false)} onSave={onAddPortfolio} />}
     </div>
   );
 }

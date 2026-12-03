@@ -42,7 +42,7 @@ export default function OrderModal({ service, studio, clientLocation, currentUse
   const [isDraggingReferences, setIsDraggingReferences] = useState(false);
   const [deadline, setDeadline] = useState('');
   const [method, setMethod] = useState('QRIS');
-  const [deliveryType, setDeliveryType] = useState('');
+  const [deliveryType, setDeliveryType] = useState(() => getServicePrintType(service) === 'NONE' ? '' : 'ANTAR');
   const [scheduledAt, setScheduledAt] = useState('');
   const [location, setLocation] = useState(() => clientLocation || studio.location || { lat: -2.12, lng: 106.11 });
   const [mapCenter, setMapCenter] = useState(() => clientLocation || studio.location || { lat: -2.12, lng: 106.11 });
@@ -435,7 +435,7 @@ export default function OrderModal({ service, studio, clientLocation, currentUse
             <div className="print-mode-heading"><strong>Pilih mode pemesanan</strong><span>Harga dihitung ulang otomatis</span></div>
             <div className="print-mode-options">
               <label className={`print-mode-option ${printMode === 'DESIGN_PRINT' ? 'print-mode-selected' : ''}`}>
-                <input type="radio" name="print_mode" value="DESIGN_PRINT" checked={printMode === 'DESIGN_PRINT'} onChange={() => setPrintMode('DESIGN_PRINT')} />
+                <input type="radio" name="print_mode" value="DESIGN_PRINT" checked={printMode === 'DESIGN_PRINT'} onChange={() => { setPrintMode('DESIGN_PRINT'); if (!deliveryType) setDeliveryType('ANTAR'); }} />
                 <span><strong>Desain + Cetak</strong><small>Desainer menyiapkan desain dan studio mencetaknya.</small></span>
                 <b>{formatRupiah(service.base_price)}{printType === 'BANNER' ? ' / m²' : printType === 'SABLON' ? ' / kaos' : ' / poster'}</b>
               </label>
@@ -494,11 +494,12 @@ export default function OrderModal({ service, studio, clientLocation, currentUse
             <label className="form-label">Deadline <span>*</span><input type="date" min={new Date().toISOString().slice(0, 10)} value={deadline} onChange={(event) => setDeadline(event.target.value)} required /></label>
           </div>
           <div className="form-label">Metode pembayaran</div>
-          <div className="payment-options">{['QRIS', 'EWALLET', 'TRANSFER'].map((option) => <button type="button" key={option} className={`payment-option ${method === option ? 'payment-selected' : ''}`} onClick={() => setMethod(option)}><span className={`payment-logo pay-${option.toLowerCase()}`}>{option === 'EWALLET' ? 'e' : option === 'TRANSFER' ? '↗' : '▦'}</span>{humanizeEnum(option)}{method === option && <span className="payment-check">✓</span>}</button>)}</div>
+          <div className="payment-options">{['QRIS', 'EWALLET', 'TRANSFER', ...(printType === 'NONE' ? [] : ['COD'])].map((option) => <button type="button" key={option} className={`payment-option ${method === option ? 'payment-selected' : ''}`} onClick={() => setMethod(option)}><span className={`payment-logo pay-${option.toLowerCase()}`}>{option === 'EWALLET' ? 'e' : option === 'TRANSFER' ? '↗' : option === 'COD' ? 'Rp' : '▦'}</span>{option === 'COD' ? 'Bayar di Tempat (COD)' : humanizeEnum(option)}{method === option && <span className="payment-check">✓</span>}</button>)}</div>
+          {method === 'COD' && <p className="cod-payment-note">Bayar tunai saat hasil cetak diterima. Opsi ini hanya tersedia untuk layanan fisik.</p>}
           {printType === 'NONE'
             ? <div className="digital-delivery-note"><strong>Pengiriman hasil secara online</strong><span>File hasil desain akan dikirim lewat halaman pesanan. Desainer dapat mengunggah file hingga 100 MB atau membagikan tautan Google Drive.</span></div>
-            : <label className="form-label">Pengiriman cetakan <span className="optional">opsional</span>
-              <select value={deliveryType} onChange={(event) => { setDeliveryType(event.target.value); setSubmitError(''); }}><option value="">Ambil sendiri (tanpa kurir)</option><option value="ANTAR">Antar hasil cetakan</option></select>
+            : <label className="form-label">Pengiriman cetakan <span className="optional">{printMode === 'DESIGN_PRINT' ? 'wajib' : 'opsional'}</span>
+              <select value={deliveryType} required={printMode === 'DESIGN_PRINT'} onChange={(event) => { setDeliveryType(event.target.value); setSubmitError(''); }}>{printMode === 'PRINT_ONLY' && <option value="">Ambil sendiri (tanpa kurir)</option>}<option value="ANTAR">Antar hasil cetakan</option></select>
             </label>}
           {deliveryType && <section className="delivery-fields">
             <div className="delivery-address-heading"><strong>Lokasi pengantaran</strong><span>Pilih pin tepat di peta</span></div>

@@ -41,9 +41,10 @@ test('client notifications include order, cancellation, payment, and delivery st
 test('designer and courier notifications use their assigned work and message inbox', async () => {
   const designerPool = notificationPool({ user_id: 1, role: 'DESIGNER' });
   await getClientNotifications(designerPool, { query: { user_id: '1' } }, responseRecorder());
-  assert.deepEqual(designerPool.statements[1].values, [1, 1, 1]);
+  assert.deepEqual(designerPool.statements[1].values, [1, 1, 1, 1]);
   assert.match(designerPool.statements[1].sql, /services\.designer_id = \?/);
   assert.match(designerPool.statements[1].sql, /revisions\.requested_at/);
+  assert.match(designerPool.statements[1].sql, /orders\.design_approved_at IS NOT NULL/);
 
   const courierPool = notificationPool({ user_id: 7, role: 'COURIER' });
   await getClientNotifications(courierPool, { query: { user_id: '7' } }, responseRecorder());

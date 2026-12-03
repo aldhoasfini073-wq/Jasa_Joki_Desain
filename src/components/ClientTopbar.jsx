@@ -38,6 +38,7 @@ export default function ClientTopbar({
   onUserChange,
   onLogout,
   onError,
+  onRequireAuth,
 }) {
   const [openPanel, setOpenPanel] = useState('');
   const [categoryOpen, setCategoryOpen] = useState(false);
@@ -50,31 +51,36 @@ export default function ClientTopbar({
   const [seenMessages, setSeenMessages] = useState([]);
   const [notificationsLoaded, setNotificationsLoaded] = useState(false);
   const [notificationsClientId, setNotificationsClientId] = useState(null);
-  const initials = currentUser.full_name.split(/\s+/).slice(0, 2).map((part) => part[0]).join('');
+  const initials = currentUser?.full_name.split(/\s+/).slice(0, 2).map((part) => part[0]).join('') || 'G';
   const admin = users.find((user) => user.role === 'ADMIN');
   const designers = users.filter((user) => user.role === 'DESIGNER');
   const recipients = [admin, ...designers].filter(Boolean);
   const recipientId = Number(selectedRecipientId) || Number(admin?.user_id || designers[0]?.user_id || 0);
-  const unreadNotifications = notifications.filter((item) => !seenNotifications.includes(String(item.notification_id))).length;
-  const unreadMessages = messages.filter((item) => (
+  const unreadNotifications = currentUser ? notifications.filter((item) => !seenNotifications.includes(String(item.notification_id))).length : 0;
+  const unreadMessages = currentUser ? messages.filter((item) => (
     Number(item.recipient_id) === Number(currentUser.user_id)
     && !seenMessages.includes(String(item.message_id))
-  )).length;
-  const activeOrders = db.orders.filter((order) => (
+  )).length : 0;
+  const activeOrders = currentUser ? db.orders.filter((order) => (
     Number(order.client_id) === Number(currentUser.user_id)
     && !['DONE', 'CANCELLED'].includes(order.status)
-  ));
-  const savedAddress = db.orders
+  )) : [];
+  const savedAddress = currentUser && db.orders
     .filter((order) => Number(order.client_id) === Number(currentUser.user_id))
     .map((order) => getDeliveryDetails(order.brief, currentUser.phone_number).address)
     .find(Boolean);
   const deliveryCity = savedAddress?.split(',').map((part) => part.trim())[2]
-    || (currentUser.location ? 'Kota Pangkal Pinang' : 'Atur lokasi pengiriman');
-  const conversation = messages.filter((item) => (
+    || (currentUser?.location ? 'Kota Pangkal Pinang' : 'Atur lokasi pengiriman');
+  const conversation = currentUser ? messages.filter((item) => (
     Number(item.sender_id) === recipientId || Number(item.recipient_id) === recipientId
-  ));
+  )) : [];
 
   useEffect(() => {
+    if (!currentUser) {
+      setSeenNotifications([]);
+      setSeenMessages([]);
+      return;
+    }
     const notificationKey = `ruang-karya-notifications-${currentUser.user_id}`;
     const messageKey = `ruang-karya-messages-${currentUser.user_id}`;
     const savedNotifications = storedIds(notificationKey);
@@ -91,9 +97,15 @@ export default function ClientTopbar({
     } else {
       setSeenNotifications(savedNotifications || []);
     }
-  }, [currentUser.user_id, notificationsLoaded, notificationsClientId]);
+  }, [currentUser?.user_id, notificationsLoaded, notificationsClientId]);
 
   useEffect(() => {
+    if (!currentUser) {
+      setNotifications([]);
+      setNotificationsLoaded(false);
+      setNotificationsClientId(null);
+      return undefined;
+    }
     let active = true;
     const loadNotifications = () => api.getNotifications(currentUser.user_id)
       .then((items) => {
@@ -113,9 +125,13 @@ export default function ClientTopbar({
       active = false;
       window.clearInterval(intervalId);
     };
-  }, [currentUser.user_id, onError]);
+  }, [currentUser?.user_id, onError]);
 
   useEffect(() => {
+    if (!currentUser) {
+      setMessages([]);
+      return undefined;
+    }
     let active = true;
     const loadMessages = () => api.getMessages(currentUser.user_id)
       .then((items) => {
@@ -128,19 +144,23 @@ export default function ClientTopbar({
       active = false;
       window.clearInterval(intervalId);
     };
-  }, [currentUser.user_id, onError]);
+  }, [currentUser?.user_id, onError]);
 
   useEffect(() => {
-    if (openPanel !== 'messages' || messages.length === 0) return;
+    if (!currentUser || openPanel !== 'messages' || messages.length === 0) return;
     const incomingIds = messages
       .filter((item) => Number(item.recipient_id) === Number(currentUser.user_id))
       .map((item) => String(item.message_id));
     const nextSeen = [...new Set([...seenMessages, ...incomingIds])];
     setSeenMessages(nextSeen);
     window.localStorage.setItem(`ruang-karya-messages-${currentUser.user_id}`, JSON.stringify(nextSeen));
-  }, [openPanel, messages, currentUser.user_id]);
+  }, [openPanel, messages, currentUser?.user_id]);
 
   const togglePanel = (name) => {
+    if (!currentUser) {
+      onRequireAuth('login');
+      return;
+    }
     setCategoryOpen(false);
     setOpenPanel((current) => current === name ? '' : name);
     if (name === 'notifications') {
@@ -153,7 +173,7 @@ export default function ClientTopbar({
   const sendMessage = async (event) => {
     event.preventDefault();
     const text = messageText.trim();
-    if (!text || !recipientId) return;
+    if (!currentUser || !text || !recipientId) return;
     setSending(true);
     try {
       const saved = await api.sendMessage({
@@ -205,14 +225,17 @@ export default function ClientTopbar({
           <Icon name="message" size={20} />{unreadMessages > 0 && <span className="client-action-badge">{unreadMessages > 9 ? '9+' : unreadMessages}</span>}
         </button>
       </div>
-      <div className={`client-profile-wrap ${openPanel === 'profile' ? 'client-profile-open' : ''}`}>
+      {currentUser ? <div className={`client-profile-wrap ${openPanel === 'profile' ? 'client-profile-open' : ''}`}>
         <button className="client-profile-trigger" onClick={() => togglePanel('profile')} aria-expanded={openPanel === 'profile'}>
           <span className="client-avatar">{initials}</span>
           <span className="client-profile-name">{currentUser.full_name}<small>Klien</small></span>
           <Icon name="chevron" size={15} />
         </button>
         <span className="client-delivery-location"><Icon name="pin" size={12} /> Dikirim ke <strong>{deliveryCity}</strong></span>
-      </div>
+      </div> : <div className="client-guest-actions">
+        <button type="button" onClick={() => onRequireAuth('login')}>Masuk</button>
+        <button type="button" onClick={() => onRequireAuth('register')}>Daftar</button>
+      </div>}
       {openPanel && openPanel !== 'profile' && openPanel !== 'messages' && (
         <section className={`client-popover client-popover-${openPanel}`} aria-label={openPanel === 'cart' ? 'Pesanan aktif' : 'Notifikasi'}>
           <div className="client-popover-heading">
@@ -259,7 +282,7 @@ export default function ClientTopbar({
           </form>
         </section>
       )}
-      {openPanel === 'profile' && (
+      {currentUser && openPanel === 'profile' && (
         <section className="client-popover client-popover-profile" aria-label="Profil klien">
           <div className="client-profile-summary"><span className="client-avatar">{initials}</span><div><strong>{currentUser.full_name}</strong><small>{currentUser.phone_number || 'Nomor HP belum tersedia'}</small></div></div>
           <div className="client-profile-address"><strong>Alamat tersimpan</strong><span>{savedAddress || (currentUser.location ? `Lokasi tersimpan · ${Number(currentUser.location.lat).toFixed(4)}, ${Number(currentUser.location.lng).toFixed(4)}` : 'Belum ada lokasi tersimpan')}</span></div>

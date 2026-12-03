@@ -7,6 +7,7 @@ import { clientDesignDirectory } from './utils/clientDesignFiles.js';
 import { finalDesignDirectory } from './utils/finalDesignFiles.js';
 import { designReferenceDirectory } from './utils/designReferenceFiles.js';
 import { serviceImageDirectory } from './utils/serviceImages.js';
+import { portfolioImageDirectory } from './utils/portfolioImages.js';
 import { errorHandler } from './utils/http.js';
 
 dotenv.config();
@@ -21,6 +22,7 @@ export function createApp(pool) {
   app.use(cors({ origin: origins }));
   app.use(express.json({ limit: '1mb' }));
   app.use('/uploads/services', express.static(serviceImageDirectory, { dotfiles: 'deny', index: false }));
+  app.use('/uploads/portfolios', express.static(portfolioImageDirectory, { dotfiles: 'deny', index: false }));
   app.use('/uploads/client-designs', express.static(clientDesignDirectory, { dotfiles: 'deny', index: false }));
   app.use('/uploads/final-designs', express.static(finalDesignDirectory, { dotfiles: 'deny', index: false }));
   app.use('/uploads/design-references', express.static(designReferenceDirectory, { dotfiles: 'deny', index: false }));

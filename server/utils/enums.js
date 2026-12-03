@@ -6,7 +6,7 @@ export const ENUMS = Object.freeze({
   orderStatus: ['PENDING', 'PROCESS', 'REVISION', 'DONE', 'CANCEL_REQUESTED', 'CANCELLED'],
   cancellationStatus: ['NONE', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED'],
   revisionStatus: ['OPEN', 'DONE'],
-  paymentMethod: ['TRANSFER', 'EWALLET', 'QRIS'],
+  paymentMethod: ['TRANSFER', 'EWALLET', 'QRIS', 'COD'],
   paymentStatus: ['PENDING', 'PAID', 'FAILED'],
   deliveryType: ['JEMPUT', 'ANTAR'],
   deliveryStatus: ['PENDING', 'ON_THE_WAY', 'DONE', 'CANCELLED'],

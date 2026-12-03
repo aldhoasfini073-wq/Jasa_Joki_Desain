@@ -25,14 +25,22 @@ function MapClickHandler({ onSelectLocation }) {
   return null;
 }
 
+function isValidMapPoint(point) {
+  return point !== null && point !== undefined
+    && Number.isFinite(Number(point.lat)) && Number.isFinite(Number(point.lng))
+    && Math.abs(Number(point.lat)) <= 90 && Math.abs(Number(point.lng)) <= 180;
+}
+
 function FitStudioBounds({ studios }) {
   const map = useMap();
 
   useEffect(() => {
     const bounds = L.latLngBounds([]);
     studios.forEach((studio) => {
-      bounds.extend([studio.location.lat, studio.location.lng]);
-      studio.service_area.forEach((point) => bounds.extend([point.lat, point.lng]));
+      if (isValidMapPoint(studio.location)) bounds.extend([studio.location.lat, studio.location.lng]);
+      if (Array.isArray(studio.service_area)) {
+        studio.service_area.filter(isValidMapPoint).forEach((point) => bounds.extend([point.lat, point.lng]));
+      }
     });
     if (bounds.isValid()) map.fitBounds(bounds, { padding: [18, 18], maxZoom: 12 });
   }, [map, studios]);
@@ -40,35 +48,51 @@ function FitStudioBounds({ studios }) {
   return null;
 }
 
-export default function InteractiveLeafletMap({ studios, clientLocation, setClientLocation, selectedStudio, setSelectedStudio, onTilesUnavailable }) {
+export default function InteractiveLeafletMap({ studios, clientLocation, setClientLocation, selectedStudio, setSelectedStudio, onTilesUnavailable, showClientMarker = true, showAllServiceAreas = false }) {
   const [tileError, setTileError] = useState(false);
   const handleTileError = () => {
     if (!tileError) {
       setTileError(true);
-      onTilesUnavailable();
+      onTilesUnavailable?.();
     }
   };
+  const serviceAreaStudios = showAllServiceAreas
+    ? studios.filter((studio) => Array.isArray(studio.service_area) && studio.service_area.filter(isValidMapPoint).length >= 3)
+    : selectedStudio && Array.isArray(selectedStudio.service_area) && selectedStudio.service_area.filter(isValidMapPoint).length >= 3
+      ? [selectedStudio]
+      : [];
 
   return (
     <MapContainer center={[-2.12, 106.11]} zoom={11} scrollWheelZoom={false} className="leaflet-map">
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; CARTO'
-        url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         eventHandlers={{ tileerror: handleTileError }}
       />
-      {selectedStudio && <Polygon
-        positions={selectedStudio.service_area.map((point) => [point.lat, point.lng])}
-        pathOptions={{ color: '#38bdf8', weight: 2, dashArray: '7 6', fillColor: '#0ea5e9', fillOpacity: 0.14 }}
-      />}
-      {studios.map((studio) => <Marker
+      {serviceAreaStudios.map((studio) => {
+        const isSelected = studio.studio_id === selectedStudio?.studio_id;
+        const positions = studio.service_area.filter(isValidMapPoint).map((point) => [point.lat, point.lng]);
+        return <Polygon
+          key={`service-area-${studio.studio_id}`}
+          positions={positions}
+          pathOptions={{
+            color: isSelected ? '#43895b' : '#77a984',
+            weight: isSelected ? 2.5 : 1.8,
+            dashArray: '7 6',
+            fillColor: '#69a978',
+            fillOpacity: isSelected ? 0.16 : 0.08,
+          }}
+        />;
+      })}
+      {studios.filter((studio) => isValidMapPoint(studio.location)).map((studio) => <Marker
         key={studio.studio_id}
         position={[studio.location.lat, studio.location.lng]}
         icon={studioIcon(selectedStudio?.studio_id === studio.studio_id)}
         eventHandlers={{ click: () => setSelectedStudio(studio) }}
       ><Tooltip>{studio.studio_name}</Tooltip></Marker>)}
-      <Marker position={[clientLocation.lat, clientLocation.lng]} icon={clientIcon}>
+      {showClientMarker && clientLocation && <Marker position={[clientLocation.lat, clientLocation.lng]} icon={clientIcon}>
         <Tooltip>Lokasi pilihanmu</Tooltip>
-      </Marker>
+      </Marker>}
       <FitStudioBounds studios={studios} />
       <MapClickHandler onSelectLocation={setClientLocation} />
     </MapContainer>

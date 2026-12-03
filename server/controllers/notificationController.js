@@ -44,6 +44,12 @@ const designerNotifications = `SELECT notification_id, title, kind, status, crea
   JOIN services ON services.service_id = orders.service_id
   WHERE services.designer_id = ?
   UNION ALL
+  SELECT CONCAT('design-approved-', orders.order_id),
+    services.service_name, 'DESIGN_APPROVED', 'APPROVED', orders.design_approved_at
+  FROM orders
+  JOIN services ON services.service_id = orders.service_id
+  WHERE services.designer_id = ? AND orders.design_approved_at IS NOT NULL
+  UNION ALL
   SELECT CONCAT('message-', messages.message_id), sender.full_name, 'MESSAGE', 'NEW',
     messages.created_at
   FROM client_messages AS messages
@@ -117,7 +123,7 @@ export async function getClientNotifications(pool, request, response) {
 
   const queries = {
     CLIENT: [clientNotifications, [userId, userId, userId, userId]],
-    DESIGNER: [designerNotifications, [userId, userId, userId]],
+    DESIGNER: [designerNotifications, [userId, userId, userId, userId]],
     COURIER: [courierNotifications, [userId, userId]],
     ADMIN: [adminNotifications, [userId]],
   };

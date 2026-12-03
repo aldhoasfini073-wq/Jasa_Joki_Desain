@@ -45,7 +45,7 @@ function WorkVisual({ service, className = '' }) {
   return (
     <div className={`portfolio-visual ${portfolioColors[service.category] || 'portfolio-logo'} ${className}`}>
       {service.image_url
-        ? <img src={service.image_url} alt={`Karya ${service.service_name}`} />
+        ? <img src={service.image_url} alt={`Karya ${service.title || service.service_name}`} />
         : <div className="portfolio-art" aria-hidden="true">
           <span>{service.category === 'POSTER' ? 'IDE\nJADI\nNYATA' : service.category === 'UI_UX' ? 'RK\nAPP' : service.category === 'SOSMED' ? 'SOCIAL\nSTORY' : service.category === 'SABLON' ? 'RK\nSTUDIO' : 'rk.'}</span>
           <i /><b />
@@ -72,6 +72,7 @@ export default function ExplorePage({
   const [activeSlide, setActiveSlide] = useState(0);
   const [carouselPaused, setCarouselPaused] = useState(false);
   const activeServices = db.services.filter((service) => Number(service.is_active ?? 1) === 1);
+  const activeWorks = db.portfolios?.length ? db.portfolios : activeServices;
   const designers = db.users.filter((user) => user.role === 'DESIGNER');
   const designerFor = (service) => designers.find((designer) => Number(designer.user_id) === Number(service.designer_id));
   const catalogServices = useMemo(() => activeServices.filter((service) => {
@@ -89,23 +90,23 @@ export default function ExplorePage({
     ? calculateDeliveryQuote(selectedStudio.location, clientLocation, selectedStudio.service_area)
     : null;
   const selectedDesigner = selectedWork && designerFor(selectedWork);
-  const featuredWork = activeServices[activeSlide] || null;
+  const featuredWork = activeWorks[activeSlide] || null;
 
   useEffect(() => {
-    setActiveSlide((index) => activeServices.length ? index % activeServices.length : 0);
-  }, [activeServices.length]);
+    setActiveSlide((index) => activeWorks.length ? index % activeWorks.length : 0);
+  }, [activeWorks.length]);
 
   useEffect(() => {
-    if (carouselPaused || activeServices.length < 2) return undefined;
+    if (carouselPaused || activeWorks.length < 2) return undefined;
     const intervalId = window.setInterval(() => {
-      setActiveSlide((index) => (index + 1) % activeServices.length);
+      setActiveSlide((index) => (index + 1) % activeWorks.length);
     }, 4500);
     return () => window.clearInterval(intervalId);
-  }, [activeServices.length, activeSlide, carouselPaused]);
+  }, [activeWorks.length, activeSlide, carouselPaused]);
 
   const moveSlide = (direction) => {
-    if (!activeServices.length) return;
-    setActiveSlide((index) => (index + direction + activeServices.length) % activeServices.length);
+    if (!activeWorks.length) return;
+    setActiveSlide((index) => (index + direction + activeWorks.length) % activeWorks.length);
   };
 
   const showDesignerServices = (service) => {
@@ -126,7 +127,7 @@ export default function ExplorePage({
         </div>
         <div className="client-section-heading">
           <div><span className="client-section-kicker">KREATOR LOKAL PILIHAN</span><h2>Portofolio &amp; Karya Desainer Ruang Karya</h2><p>Lihat gaya kerja para desainer sebelum memilih layanan.</p></div>
-          <span className="client-work-count"><Icon name="sparkle" size={15} /> {activeServices.length} karya &amp; layanan</span>
+          <span className="client-work-count"><Icon name="sparkle" size={15} /> {activeWorks.length} karya</span>
         </div>
         {featuredWork ? <div
           className="portfolio-carousel"
@@ -145,34 +146,34 @@ export default function ExplorePage({
           }}
         >
           <div className="portfolio-carousel-track" style={{ transform: `translateX(-${activeSlide * 100}%)` }}>
-            {activeServices.map((service, index) => {
+            {activeWorks.map((service, index) => {
               const designer = designerFor(service);
-              return <article className="portfolio-carousel-slide" key={service.service_id} aria-hidden={index !== activeSlide}>
+              return <article className="portfolio-carousel-slide" key={service.portfolio_id || service.service_id} aria-hidden={index !== activeSlide}>
                 <WorkVisual service={service} className="portfolio-banner-visual" />
                 <div className="portfolio-banner-shade" />
                 <div className="portfolio-banner-copy">
                   <span className="portfolio-banner-category">Karya Pilihan <i>·</i> {categoryName(service.category)}</span>
-                  <span className="portfolio-banner-eyebrow">{service.estimated_days} hari pengerjaan</span>
-                  <h3>{service.service_name}</h3>
+                  {service.estimated_days && <span className="portfolio-banner-eyebrow">{service.estimated_days} hari pengerjaan</span>}
+                  <h3>{service.title || service.service_name}</h3>
                   <p>Karya oleh <strong>{designer?.full_name || 'Desainer Ruang Karya'}</strong><span> — {designerTitle(service.category)}</span></p>
                   {service.description && <small>{service.description}</small>}
                 </div>
                 <div className="portfolio-carousel-actions">
                   <button className="portfolio-banner-detail" tabIndex={index === activeSlide ? 0 : -1} onClick={() => setSelectedWork(service)}>Lihat Detail Karya</button>
-                  <button className="portfolio-banner-order" tabIndex={index === activeSlide ? 0 : -1} onClick={() => showDesignerServices(service)}>Pesan ke Desainer Ini <Icon name="arrow" size={15} /></button>
+                  <button className="portfolio-banner-order" tabIndex={index === activeSlide ? 0 : -1} onClick={() => showDesignerServices(service)}>Lihat Layanan <Icon name="arrow" size={15} /></button>
                 </div>
               </article>;
             })}
           </div>
-          {activeServices.length > 1 && <>
+          {activeWorks.length > 1 && <>
             <button className="portfolio-carousel-arrow portfolio-carousel-prev" onClick={() => moveSlide(-1)} aria-label="Karya sebelumnya"><Icon name="chevron" size={20} /></button>
             <button className="portfolio-carousel-arrow portfolio-carousel-next" onClick={() => moveSlide(1)} aria-label="Karya berikutnya"><Icon name="chevron" size={20} /></button>
             <div className="portfolio-carousel-dots" aria-label="Pilih karya">
-              {activeServices.map((service, index) => <button
-                key={service.service_id}
+              {activeWorks.map((service, index) => <button
+                key={service.portfolio_id || service.service_id}
                 className={index === activeSlide ? 'portfolio-dot-active' : ''}
                 onClick={() => setActiveSlide(index)}
-                aria-label={`Tampilkan karya ${index + 1}: ${service.service_name}`}
+                aria-label={`Tampilkan karya ${index + 1}: ${service.title || service.service_name}`}
                 aria-current={index === activeSlide ? 'true' : undefined}
               />)}
             </div>
@@ -232,11 +233,11 @@ export default function ExplorePage({
           <button className="portfolio-modal-close" onClick={() => setSelectedWork(null)} aria-label="Tutup detail karya"><Icon name="close" size={18} /></button>
           <WorkVisual service={selectedWork} className="portfolio-modal-visual" />
           <div className="portfolio-modal-content">
-            <span className="portfolio-card-kicker">{categoryName(selectedWork.category)} <span>·</span> {selectedWork.estimated_days} hari pengerjaan</span>
-            <h2 id="portfolio-modal-title">{selectedWork.service_name}</h2>
+            <span className="portfolio-card-kicker">{categoryName(selectedWork.category)}{selectedWork.estimated_days ? <> <span>·</span> {selectedWork.estimated_days} hari pengerjaan</> : null}</span>
+            <h2 id="portfolio-modal-title">{selectedWork.title || selectedWork.service_name}</h2>
             <p>{selectedWork.description || 'Karya ini tersedia sebagai layanan desain dan dapat dipesan langsung melalui Ruang Karya.'}</p>
             <div className="portfolio-modal-designer"><span className="portfolio-avatar">{selectedDesigner?.full_name?.split(/\s+/).map((part) => part[0]).slice(0, 2).join('') || 'RK'}</span><div><strong>{selectedDesigner?.full_name || 'Desainer Ruang Karya'}</strong><small>Desainer Ruang Karya · Partner kreatif lokal</small></div></div>
-            <button className="portfolio-modal-order" onClick={() => { setSelectedWork(null); onOrder(selectedWork); }}>Pesan karya ini <Icon name="arrow" size={16} /></button>
+            <button className="portfolio-modal-order" onClick={() => { setSelectedWork(null); showDesignerServices(selectedWork); }}>Lihat layanan desainer <Icon name="arrow" size={16} /></button>
           </div>
         </section>
       </div>}

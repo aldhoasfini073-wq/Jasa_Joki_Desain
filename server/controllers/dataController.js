@@ -23,7 +23,7 @@ function mapStudio({ location_geojson, service_area_geojson, ...studio }) {
 }
 
 export async function getBootstrap(pool, _request, response) {
-  const [users, studios, services, orders, revisions, payments, deliveries] = await Promise.all([
+  const [users, studios, services, orders, revisions, payments, deliveries, portfolios] = await Promise.all([
     pool.query(`${userSelect} ORDER BY user_id`),
     pool.query(`${studioSelect} ORDER BY studio_id`),
     pool.query(`SELECT service_id, studio_id, designer_id, service_name, category,
@@ -31,7 +31,7 @@ export async function getBootstrap(pool, _request, response) {
       print_type, print_pricing
       FROM services ORDER BY service_id`),
     pool.query(`SELECT order_id, client_id, service_id, brief, quantity, deadline,
-      total_price, status, cancel_reason, cancel_status, cancel_admin_note,
+      total_price, status, design_approved_at, print_ready_at, cancel_reason, cancel_status, cancel_admin_note,
       cancel_requested_at, cancel_reviewed_at, created_at
       FROM orders ORDER BY created_at DESC, order_id DESC`),
     pool.query('SELECT revision_id, order_id, revision_note, requested_at, status FROM revisions ORDER BY requested_at DESC, revision_id DESC'),
@@ -39,6 +39,12 @@ export async function getBootstrap(pool, _request, response) {
     pool.query(`SELECT delivery_id, order_id, courier_id, delivery_type,
       ST_AsGeoJSON(location) AS location_geojson, fee, status, scheduled_at
       FROM deliveries ORDER BY delivery_id DESC`),
+    pool.query(`SELECT portfolios.portfolio_id, portfolios.designer_id, portfolios.title,
+      portfolios.category, portfolios.description, portfolios.image_url,
+      portfolios.created_at, designers.full_name AS designer_name
+      FROM portfolios JOIN users AS designers ON designers.user_id = portfolios.designer_id
+      WHERE portfolios.is_active = 1
+      ORDER BY portfolios.created_at DESC, portfolios.portfolio_id DESC`),
   ]);
   const mappedStudios = studios[0].map(mapStudio);
   const mappedServices = services[0].map((service) => ({
@@ -68,6 +74,7 @@ export async function getBootstrap(pool, _request, response) {
     revisions: revisions[0],
     payments: payments[0],
     deliveries: mappedDeliveries,
+    portfolios: portfolios[0],
   });
 }
 
@@ -152,6 +159,31 @@ export async function login(pool, request, response) {
   );
   if (!users.length) throw new HttpError(401, 'Nomor telepon tidak ditemukan di database.');
   response.json({ user: mapUser(users[0]) });
+}
+
+export async function registerClient(pool, request, response) {
+  const fullName = typeof request.body?.full_name === 'string' ? request.body.full_name.trim() : '';
+  const inputPhone = String(request.body?.phone_number || '').trim().replace(/[\s()-]/g, '');
+  const digits = inputPhone.replace(/\D/g, '');
+  const phoneNumber = digits.startsWith('62') ? `0${digits.slice(2)}` : digits.startsWith('0') ? digits : `0${digits}`;
+  if (fullName.length < 2 || fullName.length > 100) {
+    throw new HttpError(400, 'Nama lengkap wajib diisi dan maksimal 100 karakter.');
+  }
+  if (digits.length < 10 || digits.length > 15 || !/^08\d{8,13}$/.test(phoneNumber)) {
+    throw new HttpError(400, 'Nomor telepon harus berformat Indonesia, diawali 08, dan berisi 10–15 digit.');
+  }
+  let result;
+  try {
+    [result] = await pool.execute(
+      'INSERT INTO users (full_name, phone_number, role) VALUES (?, ?, ?)',
+      [fullName, phoneNumber, 'CLIENT'],
+    );
+  } catch (error) {
+    if (error.code === 'ER_DUP_ENTRY') throw new HttpError(409, 'Nomor telepon sudah terdaftar. Silakan masuk.');
+    throw error;
+  }
+  const [users] = await pool.execute(`${userSelect} WHERE user_id = ?`, [result.insertId]);
+  response.status(201).json({ user: mapUser(users[0]) });
 }
 
 export async function updateUserLocation(pool, request, response) {
