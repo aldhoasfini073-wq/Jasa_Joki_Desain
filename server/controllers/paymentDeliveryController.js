@@ -5,34 +5,53 @@ import { decodeGeometry } from '../utils/geometry.js';
 export async function updatePayment(pool, request, response) {
   const paymentId = parseId(request.params.paymentId, 'payment_id');
   const body = request.body || {};
+  const connection = await pool.getConnection();
   const fields = [];
   const values = [];
-  if (Object.hasOwn(body, 'payment_status')) {
-    const status = assertEnum(body.payment_status, ENUMS.paymentStatus, 'payment_status');
-    fields.push('payment_status = ?');
-    values.push(status);
-    fields.push(`paid_at = IF(? = 'PAID', COALESCE(paid_at, CURRENT_TIMESTAMP), NULL)`);
-    values.push(status);
+  try {
+    await connection.beginTransaction();
+    const [payments] = await connection.execute(
+      `SELECT payments.payment_id, payments.order_id, orders.status AS order_status,
+        orders.cancel_status
+       FROM payments JOIN orders ON orders.order_id = payments.order_id
+       WHERE payments.payment_id = ? FOR UPDATE`,
+      [paymentId],
+    );
+    if (!payments.length) throw new HttpError(404, 'Pembayaran tidak ditemukan.');
+    if (payments[0].order_status === 'CANCEL_REQUESTED' || payments[0].order_status === 'CANCELLED'
+    || payments[0].cancel_status === 'PENDING_APPROVAL') {
+      throw new HttpError(409, 'Pembayaran tidak dapat diubah saat pembatalan sedang diproses atau sudah disetujui.');
+    }
+
+    if (Object.hasOwn(body, 'payment_status')) {
+      const status = assertEnum(body.payment_status, ENUMS.paymentStatus, 'payment_status');
+      fields.push('payment_status = ?');
+      values.push(status);
+      fields.push(`paid_at = IF(? = 'PAID', COALESCE(paid_at, CURRENT_TIMESTAMP), NULL)`);
+      values.push(status);
+    }
+    if (Object.hasOwn(body, 'method')) {
+      fields.push('method = ?');
+      values.push(assertEnum(body.method, ENUMS.paymentMethod, 'method'));
+    }
+    if (!fields.length) throw new HttpError(400, 'Tidak ada field pembayaran untuk diperbarui.');
+    await connection.execute(
+      `UPDATE payments SET ${fields.join(', ')} WHERE payment_id = ?`,
+      [...values, paymentId],
+    );
+    const [updatedPayments] = await connection.execute(
+      `SELECT payment_id, order_id, amount, method, payment_status, paid_at
+       FROM payments WHERE payment_id = ?`,
+      [paymentId],
+    );
+    await connection.commit();
+    response.json(updatedPayments[0]);
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
   }
-  if (Object.hasOwn(body, 'method')) {
-    fields.push('method = ?');
-    values.push(assertEnum(body.method, ENUMS.paymentMethod, 'method'));
-  }
-  if (!fields.length) throw new HttpError(400, 'Tidak ada field pembayaran untuk diperbarui.');
-  const [result] = await pool.execute(
-    `UPDATE payments SET ${fields.join(', ')} WHERE payment_id = ?`,
-    [...values, paymentId],
-  );
-  if (!result.affectedRows) {
-    const [rows] = await pool.execute('SELECT payment_id FROM payments WHERE payment_id = ?', [paymentId]);
-    if (!rows.length) throw new HttpError(404, 'Pembayaran tidak ditemukan.');
-  }
-  const [payments] = await pool.execute(
-    `SELECT payment_id, order_id, amount, method, payment_status, paid_at
-     FROM payments WHERE payment_id = ?`,
-    [paymentId],
-  );
-  response.json(payments[0]);
 }
 
 export async function getDeliveries(pool, request, response) {
@@ -83,6 +102,10 @@ async function updateDeliveryFields(pool, deliveryId, body) {
     );
     if (!rows.length) throw new HttpError(404, 'Data pengiriman tidak ditemukan.');
     const delivery = rows[0];
+    if (delivery.order_status === 'CANCEL_REQUESTED' || delivery.order_status === 'CANCELLED'
+      || delivery.delivery_status === 'CANCELLED') {
+      throw new HttpError(409, 'Pengiriman tidak dapat diubah karena pembatalan pesanan sedang diproses atau sudah disetujui.');
+    }
 
     if (Object.hasOwn(body, 'courier_id')) {
       const courierId = body.courier_id === null ? null : parseId(body.courier_id, 'courier_id');

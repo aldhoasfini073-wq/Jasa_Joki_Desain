@@ -233,6 +233,12 @@ h1 span{color:#34815a}
 .client-design-links a,.admin-design-links a{color:#317b55;font-size:8px;font-weight:700;text-decoration:none}
 .client-design-links a:hover,.admin-design-links a:hover{text-decoration:underline}
 .client-design-links img{max-width:180px;max-height:140px;border:1px solid #e5eee5;border-radius:6px;object-fit:contain}
+.digital-delivery-note,.digital-deliverable-pending{display:grid;gap:4px;padding:9px 10px;border:1px solid #e8efe7;border-radius:6px;background:#f7faf6;color:#67776b;font-size:8px;line-height:1.55}
+.digital-delivery-note strong{color:#427454;font-size:9px}
+.digital-deliverable-form{display:grid;gap:7px;margin-top:8px;padding:9px;border-radius:6px;background:#f8faf7}
+.digital-deliverable-form .form-label{margin:0}
+.digital-deliverable-form input[type=file]{font-size:8px}
+.digital-deliverable-form>small{color:#748178;font-size:8px}
 .deadline-line{display:flex;align-items:center;gap:5px;color:#9aa49d;font-size:8px}.deadline-line strong{color:#596a5e;font-weight:600}
 .revision-count{display:grid;place-items:center;width:18px;height:18px;background:#f0f4ee;border-radius:50%;color:#63826a}
 .revision-list{display:grid;gap:10px}
@@ -524,6 +530,41 @@ h1 span{color:#34815a}
 @media(max-width:1050px){.admin-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-grid{grid-template-columns:1fr}}
 @media(max-width:620px){.role-page-heading{align-items:flex-start}.admin-live{font-size:7px;padding:7px}.courier-stats{gap:7px}.courier-stat{gap:6px;padding:8px}.courier-stat .stat-icon{width:28px;height:28px}.courier-stat strong{font-size:13px}.courier-stat small{font-size:7px}.courier-map-card{padding:12px}.courier-map{height:205px}.courier-map-caption{font-size:7px}.courier-tasks-card>.list-card-heading{padding:12px}.courier-task{grid-template-columns:30px minmax(0,1fr);gap:8px;padding:11px}.courier-task-icon{width:29px;height:29px}.courier-task-actions{grid-column:2;display:flex;justify-items:start;justify-content:space-between;align-items:center}.courier-task-actions small{margin-left:auto}.courier-route{gap:6px}.admin-metrics{gap:7px}.admin-metric{padding:10px 8px;gap:7px}.admin-metric-icon{width:28px;height:28px;flex-basis:28px}.admin-metric strong{font-size:12px}.admin-grid{gap:10px}.admin-panel-heading{padding:12px}.admin-order-row{padding:9px}.admin-delivery-row{grid-template-columns:25px minmax(0,1fr) auto;padding:10px 9px}.admin-order-payment select,.assign-courier-label select{max-width:95px}.admin-reference-grid{grid-template-columns:1fr}}
 .service-image{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.cancellation-status-panel,.cancellation-client-section{margin:11px 0;padding:11px;border:1px solid #eee8d9;border-radius:7px;background:#fffcf4}
+.cancellation-status-panel p{margin:7px 0 0;color:#7c7564;font-size:9px;line-height:1.55}
+.cancellation-status-panel .refund-follow-up,.refund-follow-up{padding:8px;border-radius:5px;background:#fff0eb;color:#a55448}
+.cancellation-client-section{background:#fbfcfa;border-color:#e8eee8}
+.cancellation-client-form{display:grid;gap:8px}
+.cancellation-client-form>strong{font-size:10px;color:#425548}
+.cancellation-client-form .form-label{margin:0}
+.cancellation-confirm{display:flex;align-items:flex-start;gap:7px;color:#78867b;font-size:8px;line-height:1.5}
+.cancellation-confirm input{margin:1px 0 0;accent-color:#43845b}
+.cancellation-form-actions{display:flex;justify-content:flex-end;gap:7px}
+.cancellation-form-actions .outline-button,.cancellation-form-actions .primary-button{font-size:8px;padding:8px 10px}
+.cancellation-form-actions .primary-button:disabled{opacity:.55;cursor:not-allowed}
+.cancellation-open-button{font-size:8px;padding:8px 10px;color:#a75b4f}
+.cancellation-approval-panel{margin-bottom:13px}
+.cancellation-request-list{display:grid}
+.cancellation-request-card{display:grid;gap:10px;padding:13px;border-bottom:1px solid #f0f2ef}
+.cancellation-request-card:last-child{border-bottom:0}
+.cancellation-request-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:9px}
+.cancellation-request-heading>div{display:grid;gap:4px;min-width:0}
+.cancellation-request-heading strong{font-size:9px}
+.cancellation-request-heading small{font-size:7px;color:#929e95}
+.cancellation-request-facts{display:flex;flex-wrap:wrap;gap:7px 16px}
+.cancellation-request-facts span{display:grid;gap:3px;color:#929e95;font-size:7px}
+.cancellation-request-facts strong{color:#536257;font-size:8px}
+.cancellation-reason{padding:9px;border-radius:5px;background:#f8faf7}
+.cancellation-reason small{color:#8e9b91;font-size:7px;font-weight:700;letter-spacing:.6px}
+.cancellation-reason p{margin:5px 0 0;color:#59685d;font-size:9px;line-height:1.5;white-space:pre-wrap}
+.cancellation-request-card .form-label{margin:0}
+.cancellation-request-card .refund-follow-up{margin:0;font-size:8px;line-height:1.5}
+.cancellation-empty-state{padding:20px;text-align:center;color:#8e9b91;font-size:9px}
+.courier-task-statuses{display:inline-flex;gap:4px;flex-wrap:wrap}
+.courier-task-actions .status-badge{font-size:7px}
+.order-cancellation-hold .revision-action button,.order-cancellation-hold .revision-form,.order-cancellation-hold .digital-deliverable-form{display:none}
+.order-cancellation-hold .payment-detail select,.order-cancellation-hold .delivery-detail select{pointer-events:none;opacity:.65}
+@media(max-width:620px){.cancellation-request-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.cancellation-request-heading{align-items:flex-start}.cancellation-form-actions .primary-button,.cancellation-form-actions .outline-button{font-size:7px;padding:8px}}
 .service-description{margin:0 0 9px;color:#829087;font-size:8px;line-height:1.55;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .catalog-add-button{display:flex;align-items:center;gap:7px;white-space:nowrap}
 .catalog-admin-toolbar{display:grid;grid-template-columns:minmax(180px,1.4fr) repeat(3,minmax(125px,.7fr));gap:10px;align-items:end;padding:14px;background:#fff;border:1px solid #e8eee8;border-radius:9px}

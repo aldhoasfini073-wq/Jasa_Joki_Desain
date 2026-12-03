@@ -30,7 +30,10 @@ export async function getBootstrap(pool, _request, response) {
       base_price, estimated_days, description, image_url, is_active, min_quantity,
       print_type, print_pricing
       FROM services ORDER BY service_id`),
-    pool.query('SELECT order_id, client_id, service_id, brief, quantity, deadline, total_price, status, created_at FROM orders ORDER BY created_at DESC, order_id DESC'),
+    pool.query(`SELECT order_id, client_id, service_id, brief, quantity, deadline,
+      total_price, status, cancel_reason, cancel_status, cancel_admin_note,
+      cancel_requested_at, cancel_reviewed_at, created_at
+      FROM orders ORDER BY created_at DESC, order_id DESC`),
     pool.query('SELECT revision_id, order_id, revision_note, requested_at, status FROM revisions ORDER BY requested_at DESC, revision_id DESC'),
     pool.query('SELECT payment_id, order_id, amount, method, payment_status, paid_at FROM payments ORDER BY payment_id DESC'),
     pool.query(`SELECT delivery_id, order_id, courier_id, delivery_type,
@@ -105,7 +108,7 @@ export async function createStudio(pool, request, response) {
 export async function getNearbyStudios(pool, request, response) {
   const location = { lat: Number(request.query.lat), lng: Number(request.query.lng) };
   if (!isValidLocation(location)) throw new HttpError(400, 'Koordinat lat dan lng tidak valid.');
-  const deliveryType = request.query.delivery_type || 'JEMPUT';
+  const deliveryType = request.query.delivery_type || 'ANTAR';
   assertEnum(deliveryType, ENUMS.deliveryType, 'delivery_type');
   const maxDistance = request.query.max_distance_km === undefined
     ? null

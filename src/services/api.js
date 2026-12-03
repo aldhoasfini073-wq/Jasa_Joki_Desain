@@ -40,6 +40,15 @@ export const api = {
   createOrder: (data) => request('/orders', { method: 'POST', body: orderFormData(data) }),
   addRevision: (orderId, revision_note) => request(`/orders/${orderId}/revisions`, { method: 'POST', body: json({ revision_note }) }),
   updateOrder: (orderId, status) => request(`/orders/${orderId}/status`, { method: 'PATCH', body: json({ status }) }),
+  requestCancellation: (orderId, data) => request(`/orders/${orderId}/request-cancel`, { method: 'POST', body: json(data) }),
+  reviewCancellation: (orderId, data) => request(`/orders/${orderId}/review-cancel`, { method: 'PATCH', body: json(data) }),
+  saveOrderDeliverable: (orderId, data) => {
+    const formData = new FormData();
+    formData.append('actor_id', String(data.actor_id));
+    formData.append('link', data.link || '');
+    if (data.file) formData.append('file', data.file);
+    return request(`/orders/${orderId}/deliverable`, { method: 'PATCH', body: formData });
+  },
   updateRevision: (revisionId, status) => request(`/revisions/${revisionId}/status`, { method: 'PATCH', body: json({ status }) }),
   updatePayment: (paymentId, payment_status) => request(`/payments/${paymentId}/status`, { method: 'PATCH', body: json({ payment_status }) }),
   updateDelivery: (deliveryId, status) => request(`/deliveries/${deliveryId}/status`, { method: 'PATCH', body: json({ status }) }),

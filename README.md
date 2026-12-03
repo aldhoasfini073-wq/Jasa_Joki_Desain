@@ -6,13 +6,14 @@
 2. Salin `.env.example` menjadi `.env`, lalu sesuaikan kredensial MySQL bila perlu.
 3. Jalankan `npm install`.
 4. Jalankan migrasi katalog dan tarif cetak dengan `npm run db:migrate:catalog`.
-5. Jalankan `npm run dev:full`.
-6. Buka URL Vite yang ditampilkan (biasanya `http://localhost:5173`).
+5. Jalankan migrasi persetujuan pembatalan dengan `npm run db:migrate:cancellations`.
+6. Jalankan `npm run dev:full`.
+7. Buka URL Vite yang ditampilkan (biasanya `http://localhost:5173`).
 
 Vite meneruskan request `/api` ke API lokal pada port `3001`. API memakai tabel MySQL yang sudah ada dan tidak menjalankan ulang dump secara otomatis.
-Migrasi katalog bersifat aditif dan aman dijalankan ulang; migrasi tarif cetak menyiapkan tarif poster, banner, dan sablon. Foto katalog disimpan di `public/uploads/services/` dan file desain siap cetak klien di `public/uploads/client-designs/` (folder upload tidak masuk Git).
+Migrasi katalog dan pembatalan bersifat aditif dan aman dijalankan ulang. Migrasi katalog menyiapkan tarif poster, banner, dan sablon; migrasi pembatalan menambahkan status order/delivery serta kolom persetujuan pada `orders`. Foto katalog disimpan di `public/uploads/services/`, file desain siap cetak klien di `public/uploads/client-designs/`, serta hasil desain final di `public/uploads/final-designs/` (folder upload tidak masuk Git).
 
-Untuk menjalankan API saja, gunakan `npm run start:api` (atau `npm run dev:api` saat pengembangan). Jalankan `npm run test:api` untuk tes geospasial, tarif cetak, katalog, dan pembuatan order.
+Untuk menjalankan API saja, gunakan `npm run start:api` (atau `npm run dev:api` saat pengembangan). Jalankan `npm run test:api` untuk tes geospasial, tarif cetak, katalog, pembuatan order, dan pembatalan.
 
 Login saat ini mencocokkan nomor telepon dengan data `users`; dump tidak menyediakan kolom password. Ini hanya cocok untuk prototipe lokal, bukan autentikasi produksi.
 
@@ -36,13 +37,16 @@ Semua endpoint memakai prefix `/api` dan mengembalikan JSON.
 | GET | `/users?role=CLIENT` | Daftar user, dapat difilter berdasarkan role |
 | PATCH | `/users/:userId/location` | Simpan titik lokasi klien |
 | GET, POST | `/studios` | Baca dan buat studio beserta geometri |
-| GET | `/studios/nearby?lat=...&lng=...&delivery_type=JEMPUT` | Cek cakupan, jarak, dan ongkos |
+| GET | `/studios/nearby?lat=...&lng=...&delivery_type=ANTAR` | Cek cakupan, jarak, dan ongkos |
 | GET, POST, PATCH | `/services`, `/services/:id` | Baca, buat, dan perbarui layanan |
 | PUT | `/services/:id` | Ganti seluruh data layanan |
 | PATCH | `/services/:id/status` | Aktifkan atau nonaktifkan layanan |
 | DELETE | `/services/:id` | Hapus layanan yang belum dipakai pesanan |
 | GET, POST | `/orders` | Daftar order terfilter atau membuat order, payment, dan delivery atomik |
 | PATCH | `/orders/:id/status` | Ubah status order |
+| POST | `/orders/:orderId/request-cancel` | Klien mengajukan pembatalan dengan alasan wajib |
+| PATCH | `/orders/:orderId/review-cancel` | Admin menyetujui atau menolak pengajuan pembatalan |
+| PATCH | `/orders/:id/deliverable` | Desainer/Admin mengirim hasil desain digital berupa file atau tautan |
 | GET, POST | `/orders/:orderId/revisions` | Baca atau ajukan revisi |
 | PATCH | `/revisions/:revisionId` | Ubah status revisi |
 | PATCH | `/payments/:paymentId` | Perbarui status/metode pembayaran |
@@ -59,3 +63,7 @@ Checkout menyediakan 38 provinsi A–Z, daftar kabupaten/kota dan kecamatan dari
 API menggunakan parameter SQL terikat, validasi enum, transaksi MySQL untuk pembuatan order dan revisi, serta mengubah geometri MySQL ke objek `{ lat, lng }` untuk konsumen frontend. Demo login belum merupakan autentikasi atau otorisasi; endpoint manajemen belum dilindungi autentikasi ADMIN yang sesungguhnya dan jangan diekspos ke internet.
 
 Checkout cetak menyediakan mode **Desain + Cetak** (harga dasar layanan; Banner memakai harga dasar per m²) dan **Cetak Saja** (tanpa biaya joki desain). Mode Cetak Saja wajib menyertakan multipart field `design_file` (PDF, PNG, JPG/JPEG, CDR, AI, PSD, ZIP hingga 25 MB) atau `design_link` HTTP/HTTPS. File tersimpan di `/uploads/client-designs/` dan referensinya dicatat pada `orders.brief`. Tarif awal print-only: Poster A4 HVS Rp3.000/lembar, Banner Rp25.000/m², dan Sablon Rp45.000/kaos; ADMIN dapat mengubah tarif ini melalui **Kelola katalog layanan**. Jalankan `npm run db:migrate:catalog` setelah pembaruan agar layanan dan tarif yang sudah ada mendapat konfigurasi print-only.
+
+Layanan desain digital tidak memakai kurir; hasil final dikirim online oleh desainer yang ditugaskan atau ADMIN melalui unggahan (PDF, PNG, JPG/JPEG, CDR, AI, PSD, ZIP; maksimal 100 MB) atau tautan HTTP/HTTPS seperti Google Drive. File tersimpan di `/uploads/final-designs/` dan tautan/file tercatat di `orders.brief`. Untuk layanan cetak/sablon, checkout hanya menawarkan ambil sendiri atau kurir **ANTAR**; pesanan baru tidak menerima tipe **JEMPUT**.
+
+Klien mengajukan pembatalan dari halaman pesanan dengan alasan wajib; pesanan tetap menunggu keputusan ADMIN. Persetujuan membatalkan delivery aktif dan menandai pembayaran `PENDING` sebagai `FAILED`. Pembayaran `PAID` tetap tercatat dan ditandai perlu tindak lanjut refund oleh Admin. Penolakan mengembalikan order ke status pengerjaan sebelumnya beserta catatan Admin.

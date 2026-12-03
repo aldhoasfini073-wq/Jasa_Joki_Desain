@@ -15,3 +15,19 @@ export function getClientDesignInfo(brief) {
     isImage: /\.(?:png|jpe?g|webp)$/i.test(fileUrl),
   };
 }
+
+export function getOrderDeliverableInfo(brief) {
+  const fileUrl = readTaggedValue(brief, 'FILE_HASIL_DESAIN');
+  const encodedLink = readTaggedValue(brief, 'LINK_HASIL_DESAIN');
+  let link = '';
+  try {
+    link = encodedLink ? decodeURIComponent(encodedLink) : '';
+  } catch {
+    link = '';
+  }
+  return {
+    fileUrl,
+    link,
+    isImage: /\.(?:png|jpe?g|webp)$/i.test(fileUrl),
+  };
+}

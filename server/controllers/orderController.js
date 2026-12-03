@@ -9,9 +9,12 @@ import {
 import { decodeGeometry, pointToWkt } from '../utils/geometry.js';
 import { calculatePrintOrder, createPrintBrief, parsePrintPricing } from '../utils/printPricing.js';
 import { removeClientDesign, saveClientDesign } from '../utils/clientDesignFiles.js';
+import { removeFinalDesign, saveFinalDesign } from '../utils/finalDesignFiles.js';
 
 const orderSelect = `SELECT orders.order_id, orders.client_id, orders.service_id, orders.brief,
   orders.quantity, orders.deadline, orders.total_price, orders.status, orders.created_at,
+  orders.cancel_reason, orders.cancel_status, orders.cancel_admin_note,
+  orders.cancel_requested_at, orders.cancel_reviewed_at,
   services.studio_id, services.designer_id, services.service_name, services.category,
   services.base_price, services.estimated_days, services.print_type, services.print_pricing,
   studios.studio_name,
@@ -137,6 +140,12 @@ function validateDesignLink(value) {
   return url.href;
 }
 
+function getTaggedValue(brief, name) {
+  const prefix = `[${name}: `;
+  const line = String(brief || '').split('\n').find((item) => item.startsWith(prefix));
+  return line ? line.slice(prefix.length, line.lastIndexOf(']')) : '';
+}
+
 async function findOrder(db, orderId) {
   const [rows] = await db.execute(`${orderSelect} WHERE orders.order_id = ?`, [orderId]);
   return rows.length ? mapOrder(rows[0]) : null;
@@ -245,6 +254,12 @@ export async function createOrder(pool, request, response) {
   let deliveryAddressLine = null;
   if (delivery !== null && delivery !== undefined) {
     deliveryType = assertEnum(delivery.delivery_type, ENUMS.deliveryType, 'delivery_type');
+    if (deliveryType !== 'ANTAR') {
+      throw new HttpError(400, 'Kurir hanya tersedia untuk mengantar hasil cetakan ke klien.');
+    }
+    if (printType === 'NONE') {
+      throw new HttpError(400, 'Layanan desain digital dikirim secara online dan tidak menggunakan kurir.');
+    }
     deliveryLocation = delivery.location;
     const deliveryWkt = pointToWkt(deliveryLocation, 'antar-jemput');
     deliverySchedule = parseDateTime(delivery.scheduled_at);
@@ -329,11 +344,89 @@ export async function createOrder(pool, request, response) {
 
 export async function updateOrderStatus(pool, request, response) {
   const orderId = parseId(request.params.id, 'order_id');
-  const status = assertEnum(request.body?.status, ENUMS.orderStatus, 'status');
-  const [result] = await pool.execute('UPDATE orders SET status = ? WHERE order_id = ?', [status, orderId]);
+  const status = assertEnum(request.body?.status, ['PENDING', 'PROCESS', 'REVISION', 'DONE'], 'status');
+  const [result] = await pool.execute(
+    `UPDATE orders SET status = ? WHERE order_id = ?
+     AND status NOT IN ('CANCEL_REQUESTED', 'CANCELLED')
+     AND cancel_status <> 'PENDING_APPROVAL'`,
+    [status, orderId],
+  );
   if (!result.affectedRows) {
-    const [rows] = await pool.execute('SELECT order_id FROM orders WHERE order_id = ?', [orderId]);
+    const [rows] = await pool.execute('SELECT order_id, status FROM orders WHERE order_id = ?', [orderId]);
     if (!rows.length) throw new HttpError(404, 'Pesanan tidak ditemukan.');
+    throw new HttpError(409, 'Status pesanan tidak dapat diubah saat pembatalan menunggu keputusan atau pesanan sudah dibatalkan.');
   }
   response.json({ updated: true, order_id: orderId, status });
+}
+
+export async function saveOrderDeliverable(pool, request, response) {
+  const orderId = parseId(request.params.id, 'order_id');
+  const actorId = parseId(request.body?.actor_id, 'actor_id');
+  const [orders] = await pool.execute(
+    `SELECT orders.order_id, orders.brief, orders.status, orders.cancel_status,
+      services.designer_id, services.category, services.print_type
+     FROM orders JOIN services ON services.service_id = orders.service_id
+     WHERE orders.order_id = ?`,
+    [orderId],
+  );
+  if (!orders.length) throw new HttpError(404, 'Pesanan tidak ditemukan.');
+  const order = orders[0];
+  if (['CANCEL_REQUESTED', 'CANCELLED'].includes(order.status)
+    || order.cancel_status === 'PENDING_APPROVAL') {
+    throw new HttpError(409, 'Hasil desain tidak dapat diperbarui saat pembatalan sedang diproses atau pesanan sudah dibatalkan.');
+  }
+  const [actors] = await pool.execute('SELECT user_id, role FROM users WHERE user_id = ?', [actorId]);
+  const actor = actors[0];
+  if (!actor || (actor.role !== 'ADMIN'
+    && !(actor.role === 'DESIGNER' && Number(order.designer_id) === actorId))) {
+    throw new HttpError(403, 'Hanya Admin atau desainer yang ditugaskan yang dapat mengirim file hasil desain.');
+  }
+  const printType = order.print_type || (order.category === 'SABLON' ? 'SABLON' : 'NONE');
+  if (printType !== 'NONE') {
+    throw new HttpError(409, 'Pengiriman file hasil desain online hanya berlaku untuk layanan desain digital.');
+  }
+
+  const previousFileUrl = getTaggedValue(order.brief, 'FILE_HASIL_DESAIN');
+  const previousLink = getTaggedValue(order.brief, 'LINK_HASIL_DESAIN');
+  const linkProvided = Object.hasOwn(request.body || {}, 'link');
+  const nextLink = linkProvided && request.body.link
+    ? validateDesignLink(request.body.link)
+    : previousLink ? decodeURIComponent(previousLink) : '';
+  let uploadedFileUrl = null;
+  try {
+    uploadedFileUrl = await saveFinalDesign(request.file);
+    const fileUrl = uploadedFileUrl || previousFileUrl;
+    if (!fileUrl && !nextLink) {
+      throw new HttpError(400, 'Unggah file hasil desain atau masukkan tautan Google Drive sebelum menyimpan.');
+    }
+    const retainedLines = String(order.brief || '').split('\n').filter((line) => (
+      !line.startsWith('[FILE_HASIL_DESAIN: ')
+      && !line.startsWith('[LINK_HASIL_DESAIN: ')
+    ));
+    if (fileUrl) retainedLines.push(`[FILE_HASIL_DESAIN: ${fileUrl}]`);
+    if (nextLink) retainedLines.push(`[LINK_HASIL_DESAIN: ${encodeURIComponent(nextLink)}]`);
+    const updatedBrief = retainedLines.join('\n');
+    const [result] = await pool.execute(
+      `UPDATE orders SET brief = ? WHERE order_id = ?
+       AND status NOT IN ('CANCEL_REQUESTED', 'CANCELLED')
+       AND cancel_status <> 'PENDING_APPROVAL'`,
+      [updatedBrief, orderId],
+    );
+    if (!result.affectedRows) {
+      throw new HttpError(409, 'Hasil desain tidak dapat diperbarui karena pembatalan sedang diproses atau pesanan sudah dibatalkan.');
+    }
+  } catch (error) {
+    if (uploadedFileUrl) {
+      try {
+        await removeFinalDesign(uploadedFileUrl);
+      } catch (cleanupError) {
+        console.error('Gagal membersihkan file hasil desain setelah penyimpanan gagal:', cleanupError);
+      }
+    }
+    throw error;
+  }
+  if (uploadedFileUrl && previousFileUrl && previousFileUrl !== uploadedFileUrl) {
+    await removeFinalDesign(previousFileUrl);
+  }
+  response.json({ updated: true, order_id: orderId });
 }

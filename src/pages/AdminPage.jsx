@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import Icon from '../components/Icon.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
 import { formatDate, formatRupiah, humanizeEnum } from '../utils/format.js';
@@ -7,11 +8,27 @@ import { toWhatsAppUrl } from '../utils/phone.js';
 import { getClientDesignInfo } from '../utils/orderBrief.js';
 import { calculateDeliveryQuote } from '../utils/geo.js';
 
-export default function AdminPage({ db, onUpdatePayment, onAssignCourier }) {
+export default function AdminPage({ db, onUpdatePayment, onAssignCourier, onReviewCancellation }) {
+  const [cancellationNotes, setCancellationNotes] = useState({});
   const paidTotal = db.payments.filter((payment) => payment.payment_status === 'PAID').reduce((total, payment) => total + Number(payment.amount), 0);
   const pendingPayments = db.payments.filter((payment) => payment.payment_status === 'PENDING').length;
-  const activeDeliveries = db.deliveries.filter((delivery) => delivery.status !== 'DONE').length;
+  const activeDeliveries = db.deliveries.filter((delivery) => {
+    const order = db.orders.find((item) => item.order_id === delivery.order_id);
+    return !['DONE', 'CANCELLED'].includes(delivery.status)
+      && !['CANCEL_REQUESTED', 'CANCELLED'].includes(order?.status);
+  }).length;
+  const unassignedDeliveries = db.deliveries.filter((delivery) => {
+    const order = db.orders.find((item) => item.order_id === delivery.order_id);
+    return delivery.courier_id === null && delivery.status === 'PENDING'
+      && !['CANCEL_REQUESTED', 'CANCELLED'].includes(order?.status);
+  }).length;
   const couriers = db.users.filter((user) => user.role === 'COURIER');
+  const cancellationRequests = db.orders.filter((order) => order.cancel_status === 'PENDING_APPROVAL');
+  const reviewCancellation = (orderId, action) => onReviewCancellation(
+    orderId,
+    action,
+    cancellationNotes[orderId] || '',
+  );
 
   return (
     <div className="page-content">
@@ -19,8 +36,43 @@ export default function AdminPage({ db, onUpdatePayment, onAssignCourier }) {
       <section className="admin-metrics">
         <article className="admin-metric"><span className="admin-metric-icon metric-green"><Icon name="box" /></span><div><small>Total pesanan</small><strong>{db.orders.length}</strong><span>{db.orders.filter((order) => order.status === 'PENDING').length} menunggu proses</span></div></article>
         <article className="admin-metric"><span className="admin-metric-icon metric-blue"><Icon name="grid" /></span><div><small>Pembayaran diterima</small><strong>{formatRupiah(paidTotal)}</strong><span>{pendingPayments} pembayaran menunggu</span></div></article>
-        <article className="admin-metric"><span className="admin-metric-icon metric-amber"><Icon name="pin" /></span><div><small>Pengiriman aktif</small><strong>{activeDeliveries}</strong><span>{db.deliveries.filter((item) => item.courier_id === null).length} belum ditugaskan</span></div></article>
+        <article className="admin-metric"><span className="admin-metric-icon metric-amber"><Icon name="pin" /></span><div><small>Pengiriman aktif</small><strong>{activeDeliveries}</strong><span>{unassignedDeliveries} belum ditugaskan</span></div></article>
         <article className="admin-metric"><span className="admin-metric-icon metric-purple"><Icon name="compass" /></span><div><small>Partner & layanan</small><strong>{db.studios.length} <em>·</em> {db.services.filter((item) => Number(item.is_active) === 1).length}</strong><span>studio · layanan aktif</span></div></article>
+      </section>
+
+      <section className="admin-panel cancellation-approval-panel">
+        <div className="admin-panel-heading">
+          <div><div className="section-eyebrow">TINDAKAN ADMIN</div><h2>Persetujuan Pembatalan</h2><p>Tinjau alasan, pembayaran, dan pengiriman sebelum mengambil keputusan.</p></div>
+          <span className="panel-counter">{cancellationRequests.length}</span>
+        </div>
+        {cancellationRequests.length ? <div className="cancellation-request-list">
+          {cancellationRequests.map((order) => {
+            const service = db.services.find((item) => item.service_id === order.service_id);
+            const client = db.users.find((item) => item.user_id === order.client_id);
+            const payment = db.payments.find((item) => item.order_id === order.order_id);
+            const delivery = db.deliveries.find((item) => item.order_id === order.order_id);
+            return <article className="cancellation-request-card" key={order.order_id}>
+              <div className="cancellation-request-heading">
+                <div><strong>#{order.order_id} · {service?.service_name || 'Layanan'}</strong><small>{client?.full_name || 'Klien'} · {formatDate(order.cancel_requested_at)}</small></div>
+                <StatusBadge status="PENDING_APPROVAL" />
+              </div>
+              <div className="cancellation-request-facts">
+                <span>Total pesanan <strong>{formatRupiah(order.total_price)}</strong></span>
+                <span>Pembayaran <strong>{payment ? `${humanizeEnum(payment.payment_status)} · ${humanizeEnum(payment.method)}` : 'Belum ada'}</strong></span>
+                <span>Pengiriman <strong>{delivery ? `${humanizeEnum(delivery.status)} · ${humanizeEnum(delivery.delivery_type)}` : 'Tidak ada kurir'}</strong></span>
+              </div>
+              <div className="cancellation-reason"><small>ALASAN KLIEN</small><p>{order.cancel_reason}</p></div>
+              {payment?.payment_status === 'PAID' && <p className="refund-follow-up">Pembayaran sudah PAID. Jika pembatalan disetujui, perlu tindak lanjut refund/penyesuaian oleh Admin.</p>}
+              <label className="form-label">Catatan Admin <span className="optional">opsional</span>
+                <textarea rows="2" maxLength="2000" value={cancellationNotes[order.order_id] || ''} onChange={(event) => setCancellationNotes((current) => ({ ...current, [order.order_id]: event.target.value }))} placeholder="Catatan persetujuan atau alasan penolakan" />
+              </label>
+              <div className="cancellation-form-actions">
+                <button className="outline-button cancellation-reject-button" onClick={() => reviewCancellation(order.order_id, 'REJECT')}>Tolak Pembatalan</button>
+                <button className="primary-button" onClick={() => reviewCancellation(order.order_id, 'APPROVE')}>Setujui Pembatalan</button>
+              </div>
+            </article>;
+          })}
+        </div> : <div className="cancellation-empty-state">Tidak ada pengajuan pembatalan yang menunggu persetujuan.</div>}
       </section>
 
       <div className="admin-grid">

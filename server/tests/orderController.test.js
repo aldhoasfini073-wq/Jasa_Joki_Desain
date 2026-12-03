@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { createOrder, getOrders } from '../controllers/orderController.js';
+import { createOrder, getOrders, saveOrderDeliverable } from '../controllers/orderController.js';
 import { calculateDeliveryQuote } from '../utils/geo.js';
 import { clientDesignDirectory, removeClientDesign } from '../utils/clientDesignFiles.js';
+import { finalDesignDirectory, removeFinalDesign } from '../utils/finalDesignFiles.js';
 
 function responseRecorder() {
   return {
@@ -146,6 +147,163 @@ test('requires a file or valid link for print-only orders', async () => {
     }, responseRecorder()),
     (error) => error.status === 400 && error.message.includes('Unggah file desain'),
   );
+});
+
+test('requires digital design deliverables to be sent online, not by courier', async () => {
+  const pool = {
+    async execute(sql) {
+      if (sql.startsWith('SELECT user_id, phone_number FROM users')) {
+        return [[{ user_id: 2, phone_number: '08123456789' }], []];
+      }
+      if (sql.includes('FROM services JOIN studios')) {
+        return [[{
+          service_id: 12,
+          base_price: 25000,
+          min_quantity: 1,
+          is_active: 1,
+          category: 'LOGO',
+          print_type: 'NONE',
+          print_pricing: null,
+        }], []];
+      }
+      throw new Error(`Unexpected SQL in test: ${sql}`);
+    },
+  };
+  await assert.rejects(() => createOrder(pool, {
+    body: {
+      client_id: 2,
+      service_id: 12,
+      brief: 'Logo UMKM.',
+      quantity: 1,
+      deadline: '2027-01-15',
+      method: 'QRIS',
+      delivery: { delivery_type: 'ANTAR' },
+    },
+  }, responseRecorder()), /Layanan desain digital dikirim secara online/);
+});
+
+test('rejects new pickup delivery orders', async () => {
+  const pool = {
+    async execute(sql) {
+      if (sql.startsWith('SELECT user_id, phone_number FROM users')) {
+        return [[{ user_id: 2, phone_number: '08123456789' }], []];
+      }
+      if (sql.includes('FROM services JOIN studios')) {
+        return [[{
+          service_id: 13,
+          base_price: 45000,
+          min_quantity: 1,
+          is_active: 1,
+          category: 'SABLON',
+          print_type: 'SABLON',
+          print_pricing: { print_only_unit_price: 45000 },
+        }], []];
+      }
+      throw new Error(`Unexpected SQL in test: ${sql}`);
+    },
+  };
+  await assert.rejects(() => createOrder(pool, {
+    body: {
+      client_id: 2,
+      service_id: 13,
+      brief: 'Sablon kaos.',
+      quantity: 1,
+      deadline: '2027-01-15',
+      method: 'QRIS',
+      delivery: { delivery_type: 'JEMPUT' },
+    },
+  }, responseRecorder()), /Kurir hanya tersedia untuk mengantar hasil cetakan/);
+});
+
+test('lets the assigned designer submit digital output as a Google Drive link', async () => {
+  const statements = [];
+  const pool = {
+    async execute(sql, values) {
+      statements.push({ sql, values });
+      if (sql.startsWith('SELECT orders.order_id')) {
+        return [[{
+          order_id: 18,
+          brief: 'Brief desain.',
+          designer_id: 3,
+          category: 'LOGO',
+          print_type: 'NONE',
+        }], []];
+      }
+      if (sql.startsWith('SELECT user_id, role')) return [[{ user_id: 3, role: 'DESIGNER' }], []];
+      return [{ affectedRows: 1 }, []];
+    },
+  };
+  const response = responseRecorder();
+  await saveOrderDeliverable(pool, {
+    params: { id: '18' },
+    body: { actor_id: '3', link: 'https://drive.google.com/file/d/example' },
+  }, response);
+
+  const update = statements.find((statement) => statement.sql.startsWith('UPDATE orders'));
+  assert.equal(response.body.updated, true);
+  assert.match(update.values[0], /\[LINK_HASIL_DESAIN: https%3A%2F%2Fdrive\.google\.com%2Ffile%2Fd%2Fexample\]/);
+});
+
+test('stores an uploaded final design for the client to download', async () => {
+  const statements = [];
+  const pool = {
+    async execute(sql, values) {
+      statements.push({ sql, values });
+      if (sql.startsWith('SELECT orders.order_id')) {
+        return [[{
+          order_id: 19,
+          brief: 'Brief desain.',
+          designer_id: 3,
+          category: 'LOGO',
+          print_type: 'NONE',
+        }], []];
+      }
+      if (sql.startsWith('SELECT user_id, role')) return [[{ user_id: 3, role: 'DESIGNER' }], []];
+      return [{ affectedRows: 1 }, []];
+    },
+  };
+  const response = responseRecorder();
+  await saveOrderDeliverable(pool, {
+    params: { id: '19' },
+    body: { actor_id: '3', link: '' },
+    file: {
+      originalname: 'logo-final.pdf',
+      mimetype: 'application/pdf',
+      buffer: Buffer.from('%PDF final design'),
+    },
+  }, response);
+
+  const update = statements.find((statement) => statement.sql.startsWith('UPDATE orders'));
+  const fileUrl = update.values[0].match(/\[FILE_HASIL_DESAIN: ([^\]]+)\]/)?.[1];
+  try {
+    assert.equal(response.body.updated, true);
+    assert.match(fileUrl, /^\/uploads\/final-designs\/[0-9a-f-]+\.pdf$/i);
+    assert.deepEqual(await readFile(path.join(finalDesignDirectory, path.basename(fileUrl))), Buffer.from('%PDF final design'));
+  } finally {
+    if (fileUrl) await removeFinalDesign(fileUrl);
+  }
+});
+
+test('prevents an unassigned designer from sending digital order files', async () => {
+  const pool = {
+    async execute(sql) {
+      if (sql.startsWith('SELECT orders.order_id')) {
+        return [[{
+          order_id: 18,
+          brief: 'Brief desain.',
+          designer_id: 3,
+          category: 'LOGO',
+          print_type: 'NONE',
+        }], []];
+      }
+      if (sql.startsWith('SELECT user_id, role')) return [[{ user_id: 4, role: 'DESIGNER' }], []];
+      throw new Error(`Unexpected SQL in test: ${sql}`);
+    },
+  };
+  await assert.rejects(() => saveOrderDeliverable(pool, {
+    params: { id: '18' },
+    body: { actor_id: '4', link: 'https://drive.google.com/file/d/example' },
+  }, responseRecorder()), (error) => error.status === 403);
 });
 
 test('designer order filtering excludes print-only client design jobs', async () => {
@@ -378,7 +536,9 @@ test('stores delivery address and confirmed client phone with the selected spati
           base_price: 20000,
           min_quantity: 1,
           is_active: 1,
-          print_type: 'NONE',
+          category: 'SABLON',
+          print_type: 'SABLON',
+          print_pricing: { print_only_unit_price: 45000 },
           studio_location_geojson: JSON.stringify({
             type: 'Point',
             coordinates: [studioLocation.lng, studioLocation.lat],
@@ -451,7 +611,9 @@ test('rejects invalid client phone numbers on delivery orders', async () => {
           base_price: 20000,
           min_quantity: 1,
           is_active: 1,
-          print_type: 'NONE',
+          category: 'SABLON',
+          print_type: 'SABLON',
+          print_pricing: { print_only_unit_price: 45000 },
           studio_location_geojson: JSON.stringify({ type: 'Point', coordinates: [106.1, -2.1] }),
         }], []];
       }

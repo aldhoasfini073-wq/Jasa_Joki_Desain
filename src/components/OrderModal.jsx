@@ -405,11 +405,13 @@ export default function OrderModal({ service, studio, clientLocation, currentUse
           </div>
           <div className="form-label">Metode pembayaran</div>
           <div className="payment-options">{['QRIS', 'EWALLET', 'TRANSFER'].map((option) => <button type="button" key={option} className={`payment-option ${method === option ? 'payment-selected' : ''}`} onClick={() => setMethod(option)}><span className={`payment-logo pay-${option.toLowerCase()}`}>{option === 'EWALLET' ? 'e' : option === 'TRANSFER' ? '↗' : '▦'}</span>{humanizeEnum(option)}{method === option && <span className="payment-check">✓</span>}</button>)}</div>
-          <label className="form-label">Antar-jemput <span className="optional">opsional</span>
-            <select value={deliveryType} onChange={(event) => { setDeliveryType(event.target.value); setSubmitError(''); }}><option value="">Tanpa antar-jemput</option><option value="JEMPUT">Jemput bahan / barang</option><option value="ANTAR">Antar hasil pesanan</option></select>
-          </label>
+          {printType === 'NONE'
+            ? <div className="digital-delivery-note"><strong>Pengiriman hasil secara online</strong><span>File hasil desain akan dikirim lewat halaman pesanan. Desainer dapat mengunggah file hingga 100 MB atau membagikan tautan Google Drive.</span></div>
+            : <label className="form-label">Pengiriman cetakan <span className="optional">opsional</span>
+              <select value={deliveryType} onChange={(event) => { setDeliveryType(event.target.value); setSubmitError(''); }}><option value="">Ambil sendiri (tanpa kurir)</option><option value="ANTAR">Antar hasil cetakan</option></select>
+            </label>}
           {deliveryType && <section className="delivery-fields">
-            <div className="delivery-address-heading"><strong>Lokasi {deliveryType === 'JEMPUT' ? 'penjemputan' : 'pengantaran'}</strong><span>Pilih pin tepat di peta</span></div>
+            <div className="delivery-address-heading"><strong>Lokasi pengantaran</strong><span>Pilih pin tepat di peta</span></div>
             <div className="form-grid delivery-region-grid">
               <label className="form-label">Provinsi <span>*</span><select value={provinceId} onChange={selectProvince} required>{provinces.map((province) => <option key={province.id} value={province.id}>{province.name}</option>)}</select></label>
               <label className="form-label">Kabupaten / Kota <span>*</span>{regencies.length
@@ -439,7 +441,7 @@ export default function OrderModal({ service, studio, clientLocation, currentUse
               <span><small>JARAK DARI STUDIO</small><strong>{(deliveryQuote?.distance_km || 0).toFixed(2)} km</strong></span>
             </div>
             <div className={`coverage-hint ${covered ? 'hint-success' : 'hint-warning'}`}><Icon name="pin" size={15} /><span><strong>{deliveryQuote?.zone_label}</strong><br />Jarak {deliveryQuote?.distance_km.toFixed(2)} km · Estimasi ongkos {humanizeEnum(deliveryType)}: {formatRupiah(deliveryFee)}.</span></div>
-            <label className="form-label">Jadwal {deliveryType === 'JEMPUT' ? 'penjemputan' : 'pengantaran'} <span>*</span><input type="datetime-local" value={scheduledAt} onChange={(event) => setScheduledAt(event.target.value)} required /></label>
+            <label className="form-label">Jadwal pengantaran <span>*</span><input type="datetime-local" value={scheduledAt} onChange={(event) => setScheduledAt(event.target.value)} required /></label>
           </section>}
           <div className="order-summary">
             {printQuote

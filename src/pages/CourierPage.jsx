@@ -19,6 +19,9 @@ const taskIcon = L.divIcon({
 
 export default function CourierPage({ db, currentUser, onClaim, onUpdateDelivery }) {
   const [filter, setFilter] = useState('ALL');
+  const cancelledOrderIds = new Set(db.orders
+    .filter((order) => ['CANCEL_REQUESTED', 'CANCELLED'].includes(order.status))
+    .map((order) => order.order_id));
   const tasks = useMemo(() => db.deliveries
     .map((delivery) => ({
       ...delivery,
@@ -27,7 +30,10 @@ export default function CourierPage({ db, currentUser, onClaim, onUpdateDelivery
     .filter((delivery) => delivery.order)
     .filter((delivery) => delivery.courier_id === currentUser.user_id || delivery.courier_id === null)
     .filter((delivery) => filter === 'ALL' || delivery.status === filter), [db, currentUser.user_id, filter]);
-  const activeCount = db.deliveries.filter((delivery) => delivery.courier_id === currentUser.user_id && delivery.status !== 'DONE').length;
+  const activeCount = db.deliveries.filter((delivery) => delivery.courier_id === currentUser.user_id
+    && !['DONE', 'CANCELLED'].includes(delivery.status) && !cancelledOrderIds.has(delivery.order_id)).length;
+  const availableCount = db.deliveries.filter((delivery) => delivery.courier_id === null
+    && delivery.status === 'PENDING' && !cancelledOrderIds.has(delivery.order_id)).length;
   const center = tasks[0]?.location || currentUser.location || { lat: -2.12, lng: 106.11 };
 
   const nextStatus = (status) => status === 'PENDING' ? 'ON_THE_WAY' : 'DONE';
@@ -41,7 +47,7 @@ export default function CourierPage({ db, currentUser, onClaim, onUpdateDelivery
       <div className="courier-stats">
         <div className="courier-stat"><span className="stat-icon stat-mint"><Icon name="pin" /></span><span><strong>{db.deliveries.filter((item) => item.courier_id === currentUser.user_id).length}</strong><small>Semua tugas</small></span></div>
         <div className="courier-stat"><span className="stat-icon stat-blue"><Icon name="arrow" /></span><span><strong>{db.deliveries.filter((item) => item.courier_id === currentUser.user_id && item.status === 'ON_THE_WAY').length}</strong><small>Sedang di jalan</small></span></div>
-        <div className="courier-stat"><span className="stat-icon stat-peach"><Icon name="clock" /></span><span><strong>{db.deliveries.filter((item) => item.courier_id === null).length}</strong><small>Tugas tersedia</small></span></div>
+        <div className="courier-stat"><span className="stat-icon stat-peach"><Icon name="clock" /></span><span><strong>{availableCount}</strong><small>Tugas tersedia</small></span></div>
       </div>
 
       <section className="courier-map-card">
@@ -78,25 +84,28 @@ export default function CourierPage({ db, currentUser, onClaim, onUpdateDelivery
             ? getPrintQuantityLabel(printType, task.order.quantity)
             : `${task.order.quantity} item`;
           const assigned = task.courier_id === currentUser.user_id;
+          const cancelled = ['CANCEL_REQUESTED', 'CANCELLED'].includes(task.order.status) || task.status === 'CANCELLED';
           const blockedAntar = task.delivery_type === 'ANTAR' && task.order.status !== 'DONE';
-          const canStart = task.status === 'PENDING' && !blockedAntar;
+          const canStart = task.status === 'PENDING' && !blockedAntar && !cancelled;
           return (
             <article className="courier-task" key={task.delivery_id}>
               <div className={`courier-task-icon ${task.delivery_type === 'JEMPUT' ? 'task-pickup' : 'task-dropoff'}`}><Icon name="pin" size={19} /></div>
               <div className="courier-task-main">
-                <div className="courier-task-title"><strong>{humanizeEnum(task.delivery_type)} · Pesanan #{task.order_id}</strong><StatusBadge status={task.status} /></div>
+                <div className="courier-task-title"><strong>{humanizeEnum(task.delivery_type)} · Pesanan #{task.order_id}</strong><span className="courier-task-statuses"><StatusBadge status={task.order.status} /><StatusBadge status={task.status} /></span></div>
                 <p><strong>{service?.service_name} · {itemSummary}</strong><br />{task.order.brief}</p>
                 {(contact.address || whatsAppUrl) && <div className="courier-contact-details">{contact.address && <span>{contact.address}</span>}{whatsAppUrl && <a className="courier-contact-link" href={whatsAppUrl} target="_blank" rel="noreferrer">Hubungi via WhatsApp</a>}</div>}
                 <div className="courier-task-meta"><span><Icon name="clock" size={13} /> {formatDate(task.scheduled_at, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span><b>{formatRupiah(task.fee)}</b></div>
                 {deliveryQuote && <div className="courier-delivery-quote"><strong>{deliveryQuote.zone_label}</strong><span>{deliveryQuote.distance_km.toFixed(2)} km dari studio · Ongkir {formatRupiah(task.fee)}</span></div>}
                 <div className="courier-route"><span><i className="route-point route-origin" />{task.delivery_type === 'ANTAR' ? studio?.studio_name : 'Titik jemput klien'}</span><Icon name="arrow" size={13} /><span><i className="route-point route-destination" />{task.delivery_type === 'ANTAR' ? 'Titik antar klien' : studio?.studio_name}</span></div>
                 {task.location && <a className="courier-map-link" href={`https://www.google.com/maps?q=${task.location.lat},${task.location.lng}`} target="_blank" rel="noreferrer"><Icon name="pin" size={13} /> Buka di Google Maps</a>}
-                {blockedAntar && <div className="route-blocked">Menunggu hasil desain: order harus DONE sebelum pengantaran dimulai.</div>}
+                {cancelled && <div className="route-blocked">Pengiriman dihentikan karena pembatalan pesanan sedang diproses atau sudah disetujui.</div>}
+                {!cancelled && blockedAntar && <div className="route-blocked">Menunggu hasil desain: order harus DONE sebelum pengantaran dimulai.</div>}
               </div>
               <div className="courier-task-actions">
-                {assigned ? <button className="primary-button" disabled={task.status === 'DONE' || (!canStart && task.status === 'PENDING')} onClick={() => onUpdateDelivery(task.delivery_id, nextStatus(task.status))}>{task.status === 'PENDING' ? 'Mulai perjalanan' : task.status === 'ON_THE_WAY' ? 'Tandai selesai' : 'Selesai'}</button>
-                  : <button className="outline-button" onClick={() => onClaim(task.delivery_id, currentUser.user_id)}>Ambil tugas</button>}
-                <small>{assigned ? currentUser.full_name : 'Tugas terbuka'}</small>
+                {cancelled ? <StatusBadge status="CANCELLED" />
+                  : assigned ? <button className="primary-button" disabled={task.status === 'DONE' || (!canStart && task.status === 'PENDING')} onClick={() => onUpdateDelivery(task.delivery_id, nextStatus(task.status))}>{task.status === 'PENDING' ? 'Mulai perjalanan' : task.status === 'ON_THE_WAY' ? 'Tandai selesai' : 'Selesai'}</button>
+                    : <button className="outline-button" onClick={() => onClaim(task.delivery_id, currentUser.user_id)}>Ambil tugas</button>}
+                {!cancelled && <small>{assigned ? currentUser.full_name : 'Tugas terbuka'}</small>}
               </div>
             </article>
           );

@@ -21,8 +21,14 @@ export async function createRevision(pool, request, response) {
   let revisionId;
   try {
     await connection.beginTransaction();
-    const [orders] = await connection.execute('SELECT order_id FROM orders WHERE order_id = ? FOR UPDATE', [orderId]);
+    const [orders] = await connection.execute(
+      'SELECT order_id, status FROM orders WHERE order_id = ? FOR UPDATE',
+      [orderId],
+    );
     if (!orders.length) throw new HttpError(404, 'Pesanan tidak ditemukan.');
+    if (['CANCEL_REQUESTED', 'CANCELLED', 'DONE'].includes(orders[0].status)) {
+      throw new HttpError(409, 'Revisi tidak dapat ditambahkan ke pesanan yang sudah selesai atau sedang dibatalkan.');
+    }
     const [result] = await connection.execute(
       'INSERT INTO revisions (order_id, revision_note, status) VALUES (?, ?, ?)',
       [orderId, note.trim(), 'OPEN'],
@@ -53,10 +59,15 @@ export async function updateRevision(pool, request, response) {
   try {
     await connection.beginTransaction();
     const [revisions] = await connection.execute(
-      'SELECT order_id FROM revisions WHERE revision_id = ? FOR UPDATE',
+      `SELECT revisions.order_id, orders.status AS order_status
+       FROM revisions JOIN orders ON orders.order_id = revisions.order_id
+       WHERE revisions.revision_id = ? FOR UPDATE`,
       [revisionId],
     );
     if (!revisions.length) throw new HttpError(404, 'Catatan revisi tidak ditemukan.');
+    if (['CANCEL_REQUESTED', 'CANCELLED', 'DONE'].includes(revisions[0].order_status)) {
+      throw new HttpError(409, 'Revisi tidak dapat diubah karena pesanan sudah selesai atau sedang dibatalkan.');
+    }
     const orderId = revisions[0].order_id;
     await connection.execute('UPDATE revisions SET status = ? WHERE revision_id = ?', [status, revisionId]);
     if (status === 'DONE') {

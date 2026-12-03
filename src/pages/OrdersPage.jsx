@@ -1,14 +1,22 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Icon from '../components/Icon.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
 import { formatDate, formatRupiah, humanizeEnum } from '../utils/format.js';
-import { getClientDesignInfo } from '../utils/orderBrief.js';
+import { getClientDesignInfo, getOrderDeliverableInfo } from '../utils/orderBrief.js';
 import { getPrintBriefSummary, getPrintQuantityLabel, getServicePrintType } from '../utils/printPricing.js';
 import { calculateDeliveryQuote } from '../utils/geo.js';
 
-export default function OrdersPage({ db, role, currentUser, onAddRevision, onToggleRevision, onUpdateOrder, onUpdatePayment, onUpdateDelivery }) {
+export default function OrdersPage({ db, role, currentUser, onAddRevision, onToggleRevision, onUpdateOrder, onUpdatePayment, onUpdateDelivery, onSaveDeliverable, onRequestCancellation }) {
   const [selectedId, setSelectedId] = useState(null);
   const [revisionNote, setRevisionNote] = useState('');
+  const [deliverableFile, setDeliverableFile] = useState(null);
+  const [deliverableLink, setDeliverableLink] = useState('');
+  const [deliverableError, setDeliverableError] = useState('');
+  const [isSavingDeliverable, setIsSavingDeliverable] = useState(false);
+  const [showCancellationForm, setShowCancellationForm] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelConfirmed, setCancelConfirmed] = useState(false);
+  const [cancelError, setCancelError] = useState('');
   const visibleOrders = useMemo(() => {
     if (role === 'ADMIN') return db.orders;
     if (role === 'DESIGNER') return db.orders.filter((order) => (
@@ -25,8 +33,92 @@ export default function OrdersPage({ db, role, currentUser, onAddRevision, onTog
   const deliveries = activeOrder ? db.deliveries.filter((item) => item.order_id === activeOrder.order_id) : [];
   const revisions = activeOrder ? db.revisions.filter((item) => item.order_id === activeOrder.order_id) : [];
   const activeDesignInfo = activeOrder ? getClientDesignInfo(activeOrder.brief) : null;
+  const activeDeliverable = activeOrder ? getOrderDeliverableInfo(activeOrder.brief) : null;
   const canProcess = role === 'DESIGNER' || role === 'ADMIN';
   const canDeliver = role === 'COURIER' || role === 'ADMIN';
+  const isDigitalService = getServicePrintType(service) === 'NONE';
+  const orderOnCancellationHold = ['CANCEL_REQUESTED', 'CANCELLED'].includes(activeOrder?.status)
+    || activeOrder?.cancel_status === 'PENDING_APPROVAL';
+
+  useEffect(() => {
+    setDeliverableFile(null);
+    setDeliverableLink('');
+    setDeliverableError('');
+    setShowCancellationForm(false);
+    setCancelReason('');
+    setCancelConfirmed(false);
+    setCancelError('');
+  }, [activeOrder?.order_id]);
+
+  const selectDeliverableFile = (file) => {
+    setDeliverableError('');
+    if (!file) {
+      setDeliverableFile(null);
+      return;
+    }
+    const extension = file.name.split('.').pop()?.toLowerCase();
+    if (!['pdf', 'png', 'jpg', 'jpeg', 'cdr', 'ai', 'psd', 'zip'].includes(extension)) {
+      setDeliverableFile(null);
+      setDeliverableError('Format file harus PDF, PNG, JPG/JPEG, CDR, AI, PSD, atau ZIP.');
+      return;
+    }
+    if (file.size > 100 * 1024 * 1024) {
+      setDeliverableFile(null);
+      setDeliverableError('Ukuran file hasil desain maksimal 100 MB.');
+      return;
+    }
+    setDeliverableFile(file);
+  };
+
+  const saveDeliverable = async (event) => {
+    event.preventDefault();
+    setDeliverableError('');
+    if (!deliverableFile && !deliverableLink.trim() && !activeDeliverable?.fileUrl && !activeDeliverable?.link) {
+      setDeliverableError('Pilih file hasil desain atau masukkan tautan Google Drive.');
+      return;
+    }
+    if (deliverableLink.trim()) {
+      try {
+        const url = new URL(deliverableLink.trim());
+        if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error();
+      } catch {
+        setDeliverableError('Masukkan tautan lengkap yang diawali http:// atau https://.');
+        return;
+      }
+    }
+    setIsSavingDeliverable(true);
+    try {
+      const saved = await onSaveDeliverable(activeOrder.order_id, {
+        file: deliverableFile,
+        link: deliverableLink.trim(),
+      });
+      if (saved) {
+        setDeliverableFile(null);
+        setDeliverableLink('');
+      } else {
+        setDeliverableError('Hasil desain belum tersimpan. Periksa pesan koneksi API.');
+      }
+    } finally {
+      setIsSavingDeliverable(false);
+    }
+  };
+
+  const requestOrderCancellation = async (event) => {
+    event.preventDefault();
+    if (!cancelReason.trim() || !cancelConfirmed) {
+      setCancelError('Isi alasan dan konfirmasi bahwa pengajuan menunggu persetujuan Admin.');
+      return;
+    }
+    const saved = await onRequestCancellation(activeOrder.order_id, cancelReason.trim());
+    if (saved) {
+      setShowCancellationForm(false);
+      setCancelReason('');
+      setCancelConfirmed(false);
+      setCancelError('');
+    } else {
+      setCancelError('Pengajuan belum tersimpan. Periksa pesan koneksi API.');
+    }
+  };
 
   return (
     <div className="page-content">
@@ -46,12 +138,52 @@ export default function OrdersPage({ db, role, currentUser, onAddRevision, onTog
             </button>;
           }) : <div className="empty-state compact-empty"><span>▤</span><h3>Belum ada pesanan</h3><p>Pesanan yang relevan dengan peran ini akan muncul di sini.</p></div>}
         </section>
-        {activeOrder && <section className="order-detail-card">
+        {activeOrder && <section className={`order-detail-card ${orderOnCancellationHold ? 'order-cancellation-hold' : ''}`}>
           <div className="detail-topline"><span>DETAIL PESANAN <b>#{activeOrder.order_id}</b></span><button className="icon-button" aria-label="Opsi"><span className="more-dots">•••</span></button></div>
           <div className="detail-service"><span className="order-thumb thumb-detail">{service?.category === 'SABLON' ? '▤' : '✳'}</span><div><h2>{service?.service_name}</h2><p>{studio?.studio_name} <i>·</i> Dipesan {formatDate(activeOrder.created_at)}</p></div></div>
           <div className="progress-track"><div className="progress-step progress-complete"><span>✓</span><small>Dipesan</small></div><div className={`progress-step ${['PROCESS', 'REVISION', 'DONE'].includes(activeOrder.status) ? 'progress-complete' : ''}`}><span>2</span><small>Dikerjakan</small></div><div className={`progress-step ${activeOrder.status === 'DONE' ? 'progress-complete' : ''}`}><span>3</span><small>Selesai</small></div></div>
-          <div className="detail-status-row"><span>Status pesanan</span><div>{canProcess ? <select aria-label="Status pesanan" className="inline-select" value={activeOrder.status} onChange={(event) => onUpdateOrder(activeOrder.order_id, event.target.value)}>{['PENDING', 'PROCESS', 'REVISION', 'DONE'].map((item) => <option key={item} value={item}>{humanizeEnum(item)}</option>)}</select> : <StatusBadge status={activeOrder.status} />}</div></div>
+          <div className="detail-status-row"><span>Status pesanan</span><div>{canProcess && ['PENDING', 'PROCESS', 'REVISION', 'DONE'].includes(activeOrder.status) && activeOrder.cancel_status !== 'PENDING_APPROVAL' ? <select aria-label="Status pesanan" className="inline-select" value={activeOrder.status} onChange={(event) => onUpdateOrder(activeOrder.order_id, event.target.value)}>{['PENDING', 'PROCESS', 'REVISION', 'DONE'].map((item) => <option key={item} value={item}>{humanizeEnum(item)}</option>)}</select> : <StatusBadge status={activeOrder.status} />}</div></div>
+          {activeOrder.cancel_status && activeOrder.cancel_status !== 'NONE' && <div className="cancellation-status-panel">
+            <StatusBadge status={activeOrder.cancel_status} />
+            {activeOrder.cancel_status === 'PENDING_APPROVAL' && <p>Pengajuan pembatalan sedang menunggu keputusan Admin.</p>}
+            {activeOrder.cancel_status === 'APPROVED' && <p>Pesanan telah dibatalkan oleh Admin.</p>}
+            {activeOrder.cancel_status === 'REJECTED' && <p>Alasan pengajuan: {activeOrder.cancel_reason}{activeOrder.cancel_admin_note && <><br /><strong>Catatan Admin:</strong> {activeOrder.cancel_admin_note}</>}</p>}
+            {activeOrder.cancel_status === 'APPROVED' && payment?.payment_status === 'PAID' && <p className="refund-follow-up">Pembayaran sudah diterima. Perlu tindak lanjut refund/penyesuaian oleh Admin.</p>}
+          </div>}
+          {role === 'CLIENT' && ['PENDING', 'PROCESS', 'REVISION'].includes(activeOrder.status)
+            && activeOrder.cancel_status !== 'PENDING_APPROVAL' && <section className="cancellation-client-section">
+              {!showCancellationForm
+                ? <button className="outline-button cancellation-open-button" onClick={() => setShowCancellationForm(true)}>Ajukan Pembatalan</button>
+                : <form className="cancellation-client-form" onSubmit={requestOrderCancellation}>
+                  <strong>Ajukan pembatalan pesanan</strong>
+                  <label className="form-label">Alasan pembatalan <span>*</span><textarea rows="3" maxLength="2000" value={cancelReason} onChange={(event) => setCancelReason(event.target.value)} placeholder="Contoh: salah ukuran banner atau berubah rencana." required /></label>
+                  <label className="cancellation-confirm"><input type="checkbox" checked={cancelConfirmed} onChange={(event) => setCancelConfirmed(event.target.checked)} /><span>Saya memahami pesanan belum dibatalkan sampai Admin menyetujuinya.</span></label>
+                  {cancelError && <p className="field-validation-error" role="alert">{cancelError}</p>}
+                  <div className="cancellation-form-actions"><button type="button" className="outline-button" onClick={() => { setShowCancellationForm(false); setCancelError(''); }}>Kembali</button><button type="submit" className="primary-button" disabled={!cancelReason.trim() || !cancelConfirmed}>Kirim Pengajuan</button></div>
+                </form>}
+            </section>}
           <div className="detail-section"><div className="detail-section-title"><h3>Brief pesanan</h3><span>{getServicePrintType(service) !== 'NONE' ? getPrintQuantityLabel(getServicePrintType(service), activeOrder.quantity) : `${activeOrder.quantity} ${service?.category === 'SABLON' ? 'pcs' : 'item'}`}</span></div>{activeDesignInfo?.isPrintOnly && <span className="print-only-badge">SIAP CETAK (FILE CLIENT)</span>}<p className="brief-copy">{activeOrder.brief}</p>{(activeDesignInfo?.fileUrl || activeDesignInfo?.link) && <div className="client-design-links">{activeDesignInfo.isImage && <a href={activeDesignInfo.fileUrl} target="_blank" rel="noreferrer"><img src={activeDesignInfo.fileUrl} alt="Pratinjau file desain siap cetak" /></a>}{activeDesignInfo.fileUrl && <a href={activeDesignInfo.fileUrl} target="_blank" rel="noreferrer" download>Download file desain client</a>}{activeDesignInfo.link && <a href={activeDesignInfo.link} target="_blank" rel="noreferrer">Buka tautan desain client</a>}</div>}<div className="deadline-line"><Icon name="clock" size={14} /> Deadline <strong>{formatDate(activeOrder.deadline)}</strong></div></div>
+          {isDigitalService && <section className="detail-section digital-deliverable-section">
+            <div className="detail-section-title"><h3>Hasil desain digital</h3><span>{activeDeliverable?.fileUrl || activeDeliverable?.link ? 'Sudah dikirim' : 'Menunggu file hasil'}</span></div>
+            {activeDeliverable?.fileUrl || activeDeliverable?.link
+              ? <div className="client-design-links">
+                {activeDeliverable.isImage && <a href={activeDeliverable.fileUrl} target="_blank" rel="noreferrer"><img src={activeDeliverable.fileUrl} alt="Pratinjau hasil desain" /></a>}
+                {activeDeliverable.fileUrl && <a href={activeDeliverable.fileUrl} target="_blank" rel="noreferrer" download>Lihat / unduh file hasil desain</a>}
+                {activeDeliverable.link && <a href={activeDeliverable.link} target="_blank" rel="noreferrer">Buka tautan hasil desain</a>}
+              </div>
+              : role === 'CLIENT' && <p className="digital-deliverable-pending">Desainer akan mengirim file final atau tautan Google Drive di sini setelah selesai.</p>}
+            {canProcess && <form className="digital-deliverable-form" onSubmit={saveDeliverable}>
+              <label className="form-label">Unggah file final (maks. 100 MB)
+                <input type="file" accept=".pdf,.png,.jpg,.jpeg,.cdr,.ai,.psd,.zip,application/pdf,image/png,image/jpeg,application/zip" onChange={(event) => selectDeliverableFile(event.target.files[0])} />
+              </label>
+              {deliverableFile && <small>{deliverableFile.name} · {(deliverableFile.size / 1024 / 1024).toFixed(2)} MB</small>}
+              <label className="form-label">Atau tautan Google Drive
+                <input type="url" maxLength="2048" value={deliverableLink} onChange={(event) => setDeliverableLink(event.target.value)} placeholder="https://drive.google.com/..." />
+              </label>
+              {deliverableError && <p className="field-validation-error" role="alert">{deliverableError}</p>}
+              <button type="submit" className="outline-button" disabled={isSavingDeliverable || (!deliverableFile && !deliverableLink.trim())}>{isSavingDeliverable ? 'Menyimpan…' : 'Kirim hasil desain'}</button>
+            </form>}
+          </section>}
           <div className="detail-section revision-section"><div className="detail-section-title"><h3>Catatan revisi</h3><span className="revision-count">{revisions.length}</span></div>
             {revisions.length ? <div className="revision-list">{revisions.map((revision) => <div className="revision-item" key={revision.revision_id}><span className="revision-avatar">N</span><div className="revision-copy"><div><strong>{role === 'CLIENT' ? 'Kamu' : currentUser.full_name}</strong><time>{formatDate(revision.requested_at, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</time></div><p>{revision.revision_note}</p><div className="revision-action"><StatusBadge status={revision.status} />{(canProcess || role === 'CLIENT') && <button onClick={() => onToggleRevision(revision.revision_id, revision.status === 'OPEN' ? 'DONE' : 'OPEN')}>{revision.status === 'OPEN' ? 'Tandai selesai' : 'Buka kembali'}</button>}</div></div></div>)}</div> : <p className="no-revisions">Belum ada catatan revisi untuk pesanan ini.</p>}
             {role === 'CLIENT' && <form className="revision-form" onSubmit={async (event) => { event.preventDefault(); if (!revisionNote.trim()) return; const saved = await onAddRevision(activeOrder.order_id, revisionNote.trim()); if (saved) setRevisionNote(''); }}><textarea value={revisionNote} onChange={(event) => setRevisionNote(event.target.value)} placeholder="Tulis catatan revisi..." rows="2" /><button type="submit" disabled={!revisionNote.trim()}><Icon name="plus" size={15} /> Tambah catatan</button></form>}

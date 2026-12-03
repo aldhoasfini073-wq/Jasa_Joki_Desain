@@ -131,6 +131,19 @@ export default function App() {
   const updateOrder = (orderId, status) => performMutation(
     () => api.updateOrder(orderId, status),
   );
+  const requestOrderCancellation = (orderId, cancel_reason) => performMutation(
+    () => api.requestCancellation(orderId, { client_id: currentUser.user_id, cancel_reason }),
+  );
+  const reviewOrderCancellation = (orderId, action, cancel_admin_note) => performMutation(
+    () => api.reviewCancellation(orderId, {
+      admin_id: currentUser.user_id,
+      action,
+      cancel_admin_note,
+    }),
+  );
+  const saveOrderDeliverable = (orderId, data) => performMutation(
+    () => api.saveOrderDeliverable(orderId, { ...data, actor_id: currentUser.user_id }),
+  );
   const updatePayment = (paymentId, paymentStatus) => performMutation(
     () => api.updatePayment(paymentId, paymentStatus),
   );
@@ -189,9 +202,9 @@ export default function App() {
         {apiError && <div className="api-error-banner" role="alert"><span>{apiError}</span><button onClick={() => setApiError('')} aria-label="Tutup pesan">×</button></div>}
         {page === 'explore' && <ExplorePage db={db} clientLocation={clientLocation} userLocation={currentUser.location} setClientLocation={updateClientLocation} onSeeCatalog={() => changePage('catalog')} />}
         {page === 'catalog' && <CatalogPage db={db} onOrder={(service) => setOrderService(service)} canOrder={role === 'CLIENT'} />}
-        {page === 'orders' && <OrdersPage db={db} role={role} currentUser={currentUser} onAddRevision={addRevision} onToggleRevision={toggleRevision} onUpdateOrder={updateOrder} onUpdatePayment={updatePayment} onUpdateDelivery={updateDelivery} />}
+        {page === 'orders' && <OrdersPage db={db} role={role} currentUser={currentUser} onAddRevision={addRevision} onToggleRevision={toggleRevision} onUpdateOrder={updateOrder} onUpdatePayment={updatePayment} onUpdateDelivery={updateDelivery} onSaveDeliverable={saveOrderDeliverable} onRequestCancellation={requestOrderCancellation} />}
         {page === 'courier' && <CourierPage db={db} currentUser={currentUser} onClaim={assignCourier} onUpdateDelivery={updateDelivery} />}
-        {page === 'admin' && <AdminPage db={db} onUpdatePayment={updatePayment} onAssignCourier={assignCourier} />}
+        {page === 'admin' && <AdminPage db={db} onUpdatePayment={updatePayment} onAssignCourier={assignCourier} onReviewCancellation={reviewOrderCancellation} />}
         {page === 'admin-catalog' && <AdminCatalogPage db={db} onSave={saveService} onSetActive={setServiceActive} onDelete={deleteService} />}
       </main>
       {orderService && <OrderModal key={orderService.service_id} service={orderService} studio={db.studios.find((item) => item.studio_id === orderService.studio_id)} clientLocation={clientLocation} currentUser={currentUser} onClose={() => setOrderService(null)} onSubmit={addOrder} />}
