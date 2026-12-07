@@ -63,7 +63,10 @@ export const api = {
   updateDelivery: (deliveryId, status) => request(`/deliveries/${deliveryId}/status`, { method: 'PATCH', body: json({ status }) }),
   assignDelivery: (deliveryId, courierId) => request(`/deliveries/${deliveryId}/assignment`, { method: 'PATCH', body: json({ courier_id: courierId }) }),
   getServices: (includeInactive = false) => request(`/services${includeInactive ? '?include_inactive=true' : ''}`),
-  createPortfolio: (data) => request('/portfolios', { method: 'POST', body: data }),
+  createPortfolio: (data) => request('/portfolios', {
+    method: 'POST',
+    body: typeof FormData !== 'undefined' && data instanceof FormData ? data : json(data),
+  }),
   createService: (data) => request('/services', { method: 'POST', body: data }),
   replaceService: (serviceId, data) => request(`/services/${serviceId}`, { method: 'PUT', body: data }),
   setServiceActive: (serviceId, is_active) => request(`/services/${serviceId}/status`, { method: 'PATCH', body: json({ is_active: Number(is_active) }) }),

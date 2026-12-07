@@ -56,6 +56,7 @@ function WorkVisual({ service, className = '' }) {
 
 export default function ExplorePage({
   db,
+  featuredPortfolioId = null,
   clientLocation,
   userLocation,
   setClientLocation,
@@ -74,7 +75,8 @@ export default function ExplorePage({
   const activeServices = db.services.filter((service) => Number(service.is_active ?? 1) === 1);
   const activeWorks = db.portfolios?.length ? db.portfolios : activeServices;
   const designers = db.users.filter((user) => user.role === 'DESIGNER');
-  const designerFor = (service) => designers.find((designer) => Number(designer.user_id) === Number(service.designer_id));
+  const designerFor = (service) => designers.find((designer) => Number(designer.user_id) === Number(service.designer_id))
+    || (service.designer_name ? { full_name: service.designer_name } : null);
   const catalogServices = useMemo(() => activeServices.filter((service) => {
     const designer = designerFor(service);
     const text = `${service.service_name} ${service.description || ''} ${designer?.full_name || ''}`.toLocaleLowerCase('id-ID');
@@ -93,8 +95,12 @@ export default function ExplorePage({
   const featuredWork = activeWorks[activeSlide] || null;
 
   useEffect(() => {
-    setActiveSlide((index) => activeWorks.length ? index % activeWorks.length : 0);
-  }, [activeWorks.length]);
+    const featuredIndex = featuredPortfolioId == null
+      ? -1
+      : activeWorks.findIndex((work) => String(work.portfolio_id) === String(featuredPortfolioId));
+    if (featuredIndex >= 0) setActiveSlide(featuredIndex);
+    else setActiveSlide((index) => activeWorks.length ? index % activeWorks.length : 0);
+  }, [activeWorks, featuredPortfolioId]);
 
   useEffect(() => {
     if (carouselPaused || activeWorks.length < 2) return undefined;

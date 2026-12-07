@@ -29,6 +29,8 @@ export default function App() {
   const [workspaceFilter, setWorkspaceFilter] = useState('ALL');
   const [authMode, setAuthMode] = useState('');
   const [pendingOrderService, setPendingOrderService] = useState(null);
+  const [featuredPortfolioId, setFeaturedPortfolioId] = useState(null);
+  const [portfolioSuccessMessage, setPortfolioSuccessMessage] = useState('');
 
   const refreshDatabase = async () => {
     const data = await api.getDatabase();
@@ -180,7 +182,31 @@ export default function App() {
   const saveService = (serviceId, formData) => performMutation(
     () => serviceId ? api.replaceService(serviceId, formData) : api.createService(formData),
   );
-  const addPortfolio = (formData) => performMutation(() => api.createPortfolio(formData));
+  const addPortfolio = async (formData) => {
+    setApiError('');
+    setPortfolioSuccessMessage('');
+    try {
+      const portfolio = await api.createPortfolio(formData);
+      if (!portfolio || portfolio.portfolio_id == null) {
+        throw new Error('Server tidak mengembalikan data portofolio yang tersimpan.');
+      }
+      setDb((current) => current && ({
+        ...current,
+        portfolios: [
+          portfolio,
+          ...(current.portfolios || []).filter(
+            (item) => String(item.portfolio_id) !== String(portfolio.portfolio_id),
+          ),
+        ],
+      }));
+      setFeaturedPortfolioId(portfolio.portfolio_id);
+      setPortfolioSuccessMessage(`Portofolio "${portfolio.title}" berhasil disimpan dan siap ditampilkan di Beranda CLIENT.`);
+      return true;
+    } catch (error) {
+      setApiError(error.message);
+      throw error;
+    }
+  };
   const setServiceActive = (serviceId, isActive) => performMutation(
     () => api.setServiceActive(serviceId, isActive),
   );
@@ -271,8 +297,10 @@ export default function App() {
             onError={setApiError}
           />}
         {apiError && <div className="api-error-banner" role="alert"><span>{apiError}</span><button onClick={() => setApiError('')} aria-label="Tutup pesan">×</button></div>}
+        {portfolioSuccessMessage && <div className="portfolio-success-banner" role="status"><span>{portfolioSuccessMessage}</span><button onClick={() => setPortfolioSuccessMessage('')} aria-label="Tutup notifikasi">×</button></div>}
         {role === 'CLIENT' && ['explore', 'catalog'].includes(page) && <ExplorePage
           db={db}
+          featuredPortfolioId={featuredPortfolioId}
           clientLocation={clientLocation}
           userLocation={currentUser?.location}
           setClientLocation={updateClientLocation}
@@ -284,7 +312,7 @@ export default function App() {
           onDesignerFilterChange={setDesignerFilter}
           onOrder={startOrder}
         />}
-        {role !== 'CLIENT' && page === 'explore' && <ExplorePage db={db} clientLocation={clientLocation} userLocation={currentUser?.location} setClientLocation={updateClientLocation} onSeeCatalog={() => changePage('catalog')} category="ALL" onCategoryChange={() => {}} search="" designerFilter={null} onDesignerFilterChange={() => {}} onOrder={startOrder} />}
+        {role !== 'CLIENT' && page === 'explore' && <ExplorePage db={db} featuredPortfolioId={featuredPortfolioId} clientLocation={clientLocation} userLocation={currentUser?.location} setClientLocation={updateClientLocation} onSeeCatalog={() => changePage('catalog')} category="ALL" onCategoryChange={() => {}} search="" designerFilter={null} onDesignerFilterChange={() => {}} onOrder={startOrder} />}
         {role !== 'CLIENT' && page === 'catalog' && <CatalogPage db={db} onOrder={(service) => setOrderService(service)} canOrder={role === 'CLIENT'} />}
         {page === 'orders' && currentUser && <OrdersPage db={db} role={role} currentUser={currentUser} search={role === 'DESIGNER' ? workspaceSearch : ''} categoryFilter={role === 'DESIGNER' ? workspaceFilter : 'ALL'} onAddPortfolio={addPortfolio} onAddRevision={addRevision} onApproveDesign={(orderId) => performMutation(() => api.approveDesign(orderId, currentUser.user_id))} onMarkPrintReady={(orderId) => performMutation(() => api.markPrintReady(orderId, currentUser.user_id))} onConfirmPayment={(paymentId) => performMutation(() => api.confirmPayment(paymentId, currentUser.user_id))} onToggleRevision={toggleRevision} onUpdateOrder={updateOrder} onUpdatePayment={updatePayment} onUpdateDelivery={updateDelivery} onSaveDeliverable={saveOrderDeliverable} onRequestCancellation={requestOrderCancellation} />}
         {page === 'courier' && <CourierPage db={db} currentUser={currentUser} search={workspaceSearch} workspaceFilter={workspaceFilter} onWorkspaceFilterChange={setWorkspaceFilter} onClaim={assignCourier} onUpdateDelivery={updateDelivery} />}

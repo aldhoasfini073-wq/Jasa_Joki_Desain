@@ -7,9 +7,10 @@
 3. Jalankan `npm install`.
 4. Jalankan migrasi katalog dan tarif cetak dengan `npm run db:migrate:catalog`.
 5. Jalankan migrasi persetujuan pembatalan dengan `npm run db:migrate:cancellations`.
-6. Siapkan tabel inbox lintas peran dengan `npm run db:migrate:messages`.
-7. Jalankan `npm run dev:full`.
-8. Buka URL Vite yang ditampilkan (biasanya `http://localhost:5173`).
+6. Siapkan tabel portofolio, alur persetujuan desain, dan metode COD dengan `npm run db:migrate:portfolio-approval-cod`.
+7. Siapkan tabel inbox lintas peran dengan `npm run db:migrate:messages`.
+8. Jalankan `npm run dev:full`.
+9. Buka URL Vite yang ditampilkan (biasanya `http://localhost:5173`).
 
 Vite meneruskan request `/api` ke API lokal pada port `3001`. API memakai tabel MySQL yang sudah ada dan tidak menjalankan ulang dump secara otomatis.
 Migrasi katalog dan pembatalan bersifat aditif dan aman dijalankan ulang. Migrasi katalog menyiapkan tarif poster, banner, dan sablon; migrasi pembatalan menambahkan status order/delivery serta kolom persetujuan pada `orders`. Foto katalog disimpan di `public/uploads/services/`, file desain siap cetak klien di `public/uploads/client-designs/`, serta hasil desain final di `public/uploads/final-designs/` (folder upload tidak masuk Git).
@@ -43,6 +44,7 @@ Semua endpoint memakai prefix `/api` dan mengembalikan JSON.
 | PUT | `/services/:id` | Ganti seluruh data layanan |
 | PATCH | `/services/:id/status` | Aktifkan atau nonaktifkan layanan |
 | DELETE | `/services/:id` | Hapus layanan yang belum dipakai pesanan |
+| GET, POST | `/portfolios` | Baca portofolio aktif atau simpan portofolio desainer |
 | GET, POST | `/orders` | Daftar order terfilter atau membuat order, payment, dan delivery atomik |
 | PATCH | `/orders/:id/status` | Ubah status order |
 | POST | `/orders/:orderId/request-cancel` | Klien mengajukan pembatalan dengan alasan wajib |
@@ -64,6 +66,8 @@ Saat `POST /api/orders` menyertakan `delivery`, payload dapat berisi `location: 
 Checkout menyediakan 38 provinsi A–Z, daftar kabupaten/kota dan kecamatan daring dengan fallback input manual, serta data lokal Pangkalpinang. Kode pos Taman Sari tersedia sebagai pilihan `33121`, `33122`, `33123`, `33126`, dan `33127`; wilayah lain dapat diisi manual bila daftar kode pos tidak tersedia. Pencarian alamat memakai OpenStreetMap Nominatim; peta tetap dapat ditandai ketika ubin peta offline.
 
 `GET /api/services` hanya menampilkan layanan aktif; ADMIN dapat memakai `?include_inactive=true`. Upload foto memakai multipart field `image` (JPG/PNG/WEBP, maksimal 10 MB; frontend mengompres foto yang lebih besar otomatis hingga batas sumber 20 MB); URL gambar eksternal HTTP/HTTPS juga didukung. Layanan yang sudah memiliki pesanan tidak dapat dihapus—nonaktifkan sebagai arsip.
+
+Portofolio disimpan pada tabel MySQL `portfolios`; jalankan `npm run db:migrate:portfolio-approval-cod` sebelum API digunakan. `POST /api/portfolios` menerima `multipart/form-data` dengan field file `image` atau JSON dengan `image_url`. Gambar unggahan tersedia di `/uploads/portfolios/`, dan portofolio aktif dimuat kembali melalui `/api/bootstrap` serta `GET /api/portfolios`.
 
 API menggunakan parameter SQL terikat, validasi enum, transaksi MySQL untuk pembuatan order dan revisi, serta mengubah geometri MySQL ke objek `{ lat, lng }` untuk konsumen frontend. Demo login belum merupakan autentikasi atau otorisasi; endpoint manajemen belum dilindungi autentikasi ADMIN yang sesungguhnya dan jangan diekspos ke internet.
 
