@@ -7,7 +7,7 @@ import { getClientDesignInfo, getDesignReferenceInfo, getOrderDeliverableInfo } 
 import { getPrintBriefSummary, getPrintQuantityLabel, getServicePrintType } from '../utils/printPricing.js';
 import { calculateDeliveryQuote } from '../utils/geo.js';
 
-export default function OrdersPage({ db, role, currentUser, search = '', categoryFilter = 'ALL', onAddRevision, onToggleRevision, onUpdateOrder, onUpdatePayment, onUpdateDelivery, onSaveDeliverable, onRequestCancellation, onAddPortfolio, onApproveDesign, onMarkPrintReady, onConfirmPayment }) {
+export default function OrdersPage({ db, role, currentUser, search = '', categoryFilter = 'ALL', onAddRevision, onToggleRevision, onUpdateOrder, onUpdatePayment, onUpdateDelivery, onSaveDeliverable, onRequestCancellation, onSavePortfolio, onDeletePortfolio, onApproveDesign, onMarkPrintReady, onConfirmPayment }) {
   const [selectedId, setSelectedId] = useState(null);
   const [revisionNote, setRevisionNote] = useState('');
   const [deliverableFile, setDeliverableFile] = useState(null);
@@ -190,7 +190,7 @@ export default function OrdersPage({ db, role, currentUser, search = '', categor
 
   return (
     <div className="page-content">
-      <div className="page-heading orders-heading"><div><div className="welcome-overline">{role === 'DESIGNER' ? 'RUANG KERJA DESIGNER' : 'RUANG KARYAMU, TERPANTAU'}</div><h1>{role === 'DESIGNER' ? <>Antrean <span>pengerjaan desain.</span></> : <>Pesanan <span>dan progresnya.</span></>}</h1><p>{role === 'DESIGNER' ? 'Tinjau brief, deadline, dan tindak lanjuti revisi dari klien.' : 'Pantau setiap langkah pesanan dan sampaikan revisi langsung ke partner.'}</p></div>{role === 'DESIGNER' ? <button className="primary-button" type="button" onClick={() => setShowPortfolioForm(true)}>Tambah Portofolio ke Beranda</button> : <div className="order-count"><strong>{visibleOrders.length}</strong><span>pesanan</span></div>}</div>
+      <div className="page-heading orders-heading"><div><div className="welcome-overline">{role === 'DESIGNER' ? 'RUANG KERJA DESIGNER' : 'RUANG KARYAMU, TERPANTAU'}</div><h1>{role === 'DESIGNER' ? <>Antrean <span>pengerjaan desain.</span></> : <>Pesanan <span>dan progresnya.</span></>}</h1><p>{role === 'DESIGNER' ? 'Tinjau brief, deadline, dan tindak lanjuti revisi dari klien.' : 'Pantau setiap langkah pesanan dan sampaikan revisi langsung ke partner.'}</p></div>{role === 'DESIGNER' ? <button className="primary-button" type="button" onClick={() => setShowPortfolioForm(true)}>Kelola Portofolio</button> : <div className="order-count"><strong>{visibleOrders.length}</strong><span>pesanan</span></div>}</div>
       <div className="order-workspace">
         <section className="orders-list-card"><div className="list-card-heading"><div><h2>Semua pesanan</h2><span>{visibleOrders.length} pesanan ditemukan</span></div><button className="filter-small"><Icon name="grid" size={14} /> Terbaru <Icon name="chevron" size={13} /></button></div>
           {visibleOrders.length ? visibleOrders.map((order) => {
@@ -299,7 +299,13 @@ export default function OrdersPage({ db, role, currentUser, search = '', categor
           })}
         </section>}
       </div>
-      {showPortfolioForm && <DesignerPortfolioModal designer={currentUser} onClose={() => setShowPortfolioForm(false)} onSave={onAddPortfolio} />}
+      {showPortfolioForm && <DesignerPortfolioModal
+        designer={currentUser}
+        portfolios={(db.portfolios || []).filter((portfolio) => String(portfolio.designer_id) === String(currentUser.user_id))}
+        onClose={() => setShowPortfolioForm(false)}
+        onSave={onSavePortfolio}
+        onDelete={onDeletePortfolio}
+      />}
     </div>
   );
 }

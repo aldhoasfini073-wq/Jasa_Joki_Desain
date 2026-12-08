@@ -67,6 +67,14 @@ export const api = {
     method: 'POST',
     body: typeof FormData !== 'undefined' && data instanceof FormData ? data : json(data),
   }),
+  updatePortfolio: (portfolioId, data) => request(`/portfolios/${portfolioId}`, {
+    method: 'PATCH',
+    body: typeof FormData !== 'undefined' && data instanceof FormData ? data : json(data),
+  }),
+  deletePortfolio: (portfolioId, designerId) => request(`/portfolios/${portfolioId}`, {
+    method: 'DELETE',
+    body: json({ designer_id: designerId }),
+  }),
   createService: (data) => request('/services', { method: 'POST', body: data }),
   replaceService: (serviceId, data) => request(`/services/${serviceId}`, { method: 'PUT', body: data }),
   setServiceActive: (serviceId, is_active) => request(`/services/${serviceId}/status`, { method: 'PATCH', body: json({ is_active: Number(is_active) }) }),

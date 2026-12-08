@@ -182,11 +182,13 @@ export default function App() {
   const saveService = (serviceId, formData) => performMutation(
     () => serviceId ? api.replaceService(serviceId, formData) : api.createService(formData),
   );
-  const addPortfolio = async (formData) => {
+  const savePortfolio = async (portfolioId, formData) => {
     setApiError('');
     setPortfolioSuccessMessage('');
     try {
-      const portfolio = await api.createPortfolio(formData);
+      const portfolio = portfolioId
+        ? await api.updatePortfolio(portfolioId, formData)
+        : await api.createPortfolio(formData);
       if (!portfolio || portfolio.portfolio_id == null) {
         throw new Error('Server tidak mengembalikan data portofolio yang tersimpan.');
       }
@@ -200,7 +202,27 @@ export default function App() {
         ],
       }));
       setFeaturedPortfolioId(portfolio.portfolio_id);
-      setPortfolioSuccessMessage(`Portofolio "${portfolio.title}" berhasil disimpan dan siap ditampilkan di Beranda CLIENT.`);
+      setPortfolioSuccessMessage(`Portofolio "${portfolio.title}" berhasil ${portfolioId ? 'diperbarui' : 'disimpan'} dan siap ditampilkan di Beranda CLIENT.`);
+      return true;
+    } catch (error) {
+      setApiError(error.message);
+      throw error;
+    }
+  };
+  const deletePortfolio = async (portfolioId) => {
+    setApiError('');
+    setPortfolioSuccessMessage('');
+    try {
+      const result = await api.deletePortfolio(portfolioId, currentUser.user_id);
+      if (!result?.deleted) throw new Error('Server tidak mengonfirmasi penghapusan portofolio.');
+      setDb((current) => current && ({
+        ...current,
+        portfolios: (current.portfolios || []).filter(
+          (item) => String(item.portfolio_id) !== String(portfolioId),
+        ),
+      }));
+      setFeaturedPortfolioId((current) => String(current) === String(portfolioId) ? null : current);
+      setPortfolioSuccessMessage('Portofolio berhasil dihapus.');
       return true;
     } catch (error) {
       setApiError(error.message);
@@ -314,7 +336,7 @@ export default function App() {
         />}
         {role !== 'CLIENT' && page === 'explore' && <ExplorePage db={db} featuredPortfolioId={featuredPortfolioId} clientLocation={clientLocation} userLocation={currentUser?.location} setClientLocation={updateClientLocation} onSeeCatalog={() => changePage('catalog')} category="ALL" onCategoryChange={() => {}} search="" designerFilter={null} onDesignerFilterChange={() => {}} onOrder={startOrder} />}
         {role !== 'CLIENT' && page === 'catalog' && <CatalogPage db={db} onOrder={(service) => setOrderService(service)} canOrder={role === 'CLIENT'} />}
-        {page === 'orders' && currentUser && <OrdersPage db={db} role={role} currentUser={currentUser} search={role === 'DESIGNER' ? workspaceSearch : ''} categoryFilter={role === 'DESIGNER' ? workspaceFilter : 'ALL'} onAddPortfolio={addPortfolio} onAddRevision={addRevision} onApproveDesign={(orderId) => performMutation(() => api.approveDesign(orderId, currentUser.user_id))} onMarkPrintReady={(orderId) => performMutation(() => api.markPrintReady(orderId, currentUser.user_id))} onConfirmPayment={(paymentId) => performMutation(() => api.confirmPayment(paymentId, currentUser.user_id))} onToggleRevision={toggleRevision} onUpdateOrder={updateOrder} onUpdatePayment={updatePayment} onUpdateDelivery={updateDelivery} onSaveDeliverable={saveOrderDeliverable} onRequestCancellation={requestOrderCancellation} />}
+        {page === 'orders' && currentUser && <OrdersPage db={db} role={role} currentUser={currentUser} search={role === 'DESIGNER' ? workspaceSearch : ''} categoryFilter={role === 'DESIGNER' ? workspaceFilter : 'ALL'} onSavePortfolio={savePortfolio} onDeletePortfolio={deletePortfolio} onAddRevision={addRevision} onApproveDesign={(orderId) => performMutation(() => api.approveDesign(orderId, currentUser.user_id))} onMarkPrintReady={(orderId) => performMutation(() => api.markPrintReady(orderId, currentUser.user_id))} onConfirmPayment={(paymentId) => performMutation(() => api.confirmPayment(paymentId, currentUser.user_id))} onToggleRevision={toggleRevision} onUpdateOrder={updateOrder} onUpdatePayment={updatePayment} onUpdateDelivery={updateDelivery} onSaveDeliverable={saveOrderDeliverable} onRequestCancellation={requestOrderCancellation} />}
         {page === 'courier' && <CourierPage db={db} currentUser={currentUser} search={workspaceSearch} workspaceFilter={workspaceFilter} onWorkspaceFilterChange={setWorkspaceFilter} onClaim={assignCourier} onUpdateDelivery={updateDelivery} />}
         {page === 'admin' && <AdminPage db={db} search={workspaceSearch} workspaceFilter={workspaceFilter} onUpdatePayment={updatePayment} onAssignCourier={assignCourier} onReviewCancellation={reviewOrderCancellation} onOpenCatalog={() => changePage('admin-catalog')} />}
         {page === 'admin-catalog' && <AdminCatalogPage db={db} search={workspaceSearch} onSave={saveService} onSetActive={setServiceActive} onDelete={deleteService} />}

@@ -74,3 +74,74 @@ export async function createPortfolio(pool, request, response) {
   );
   response.status(201).json(rows[0]);
 }
+
+export async function updatePortfolio(pool, request, response) {
+  const portfolioId = parseId(request.params.portfolioId, 'portfolio_id');
+  const body = request.body || {};
+  const designerId = parseId(body.designer_id, 'designer_id');
+  const title = typeof body.title === 'string' ? body.title.trim() : '';
+  const description = typeof body.description === 'string' ? body.description.trim() : '';
+  if (!title || title.length > 120) throw new HttpError(400, 'Judul karya wajib diisi dan maksimal 120 karakter.');
+  if (description.length > 1000) throw new HttpError(400, 'Deskripsi karya maksimal 1.000 karakter.');
+  const category = assertEnum(body.category, ENUMS.category, 'category');
+  const [existingRows] = await pool.execute(
+    'SELECT portfolio_id, designer_id, image_url FROM portfolios WHERE portfolio_id = ?',
+    [portfolioId],
+  );
+  const existing = existingRows[0];
+  if (!existing) throw new HttpError(404, 'Portofolio tidak ditemukan.');
+  if (String(existing.designer_id) !== String(designerId)) {
+    throw new HttpError(403, 'Portofolio ini bukan milik akun Designer tersebut.');
+  }
+
+  const submittedImageUrl = request.file
+    ? null
+    : typeof body.image_url === 'string' && body.image_url.trim()
+      ? validateImageUrl(body.image_url)
+      : existing.image_url;
+  const uploadedUrl = await savePortfolioImage(request.file);
+  const imageUrl = uploadedUrl || submittedImageUrl;
+  try {
+    await pool.execute(
+      `UPDATE portfolios
+       SET title = ?, category = ?, description = ?, image_url = ?
+       WHERE portfolio_id = ? AND designer_id = ?`,
+      [title, category, description || null, imageUrl, portfolioId, designerId],
+    );
+  } catch (error) {
+    if (uploadedUrl) await removePortfolioImage(uploadedUrl);
+    throw error;
+  }
+  if (existing.image_url !== imageUrl) await removePortfolioImage(existing.image_url);
+
+  const [rows] = await pool.execute(
+    `SELECT portfolios.portfolio_id, portfolios.designer_id, portfolios.title,
+      portfolios.category, portfolios.description, portfolios.image_url,
+      portfolios.created_at, designers.full_name AS designer_name
+     FROM portfolios JOIN users AS designers ON designers.user_id = portfolios.designer_id
+     WHERE portfolios.portfolio_id = ?`,
+    [portfolioId],
+  );
+  response.json(rows[0]);
+}
+
+export async function deletePortfolio(pool, request, response) {
+  const portfolioId = parseId(request.params.portfolioId, 'portfolio_id');
+  const designerId = parseId(request.body?.designer_id, 'designer_id');
+  const [rows] = await pool.execute(
+    'SELECT portfolio_id, designer_id, image_url FROM portfolios WHERE portfolio_id = ?',
+    [portfolioId],
+  );
+  const portfolio = rows[0];
+  if (!portfolio) throw new HttpError(404, 'Portofolio tidak ditemukan.');
+  if (String(portfolio.designer_id) !== String(designerId)) {
+    throw new HttpError(403, 'Portofolio ini bukan milik akun Designer tersebut.');
+  }
+
+  await pool.execute(
+    'DELETE FROM portfolios WHERE portfolio_id = ? AND designer_id = ?',
+    [portfolioId, designerId],
+  );
+  await removePortfolioImage(portfolio.image_url);
+  response.json({ deleted: true, portfolio_id: portfolioId });
+}

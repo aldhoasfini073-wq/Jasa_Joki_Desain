@@ -45,6 +45,7 @@ Semua endpoint memakai prefix `/api` dan mengembalikan JSON.
 | PATCH | `/services/:id/status` | Aktifkan atau nonaktifkan layanan |
 | DELETE | `/services/:id` | Hapus layanan yang belum dipakai pesanan |
 | GET, POST | `/portfolios` | Baca portofolio aktif atau simpan portofolio desainer |
+| PATCH, DELETE | `/portfolios/:portfolioId` | Ubah atau hapus portofolio milik desainer |
 | GET, POST | `/orders` | Daftar order terfilter atau membuat order, payment, dan delivery atomik |
 | PATCH | `/orders/:id/status` | Ubah status order |
 | POST | `/orders/:orderId/request-cancel` | Klien mengajukan pembatalan dengan alasan wajib |
@@ -67,7 +68,7 @@ Checkout menyediakan 38 provinsi A–Z, daftar kabupaten/kota dan kecamatan dari
 
 `GET /api/services` hanya menampilkan layanan aktif; ADMIN dapat memakai `?include_inactive=true`. Upload foto memakai multipart field `image` (JPG/PNG/WEBP, maksimal 10 MB; frontend mengompres foto yang lebih besar otomatis hingga batas sumber 20 MB); URL gambar eksternal HTTP/HTTPS juga didukung. Layanan yang sudah memiliki pesanan tidak dapat dihapus—nonaktifkan sebagai arsip.
 
-Portofolio disimpan pada tabel MySQL `portfolios`; jalankan `npm run db:migrate:portfolio-approval-cod` sebelum API digunakan. `POST /api/portfolios` menerima `multipart/form-data` dengan field file `image` atau JSON dengan `image_url`. Gambar unggahan tersedia di `/uploads/portfolios/`, dan portofolio aktif dimuat kembali melalui `/api/bootstrap` serta `GET /api/portfolios`.
+Portofolio disimpan pada tabel MySQL `portfolios`; jalankan `npm run db:migrate:portfolio-approval-cod` sebelum API digunakan. `POST /api/portfolios` menerima `multipart/form-data` dengan field file `image` atau JSON dengan `image_url`. Desainer dapat memperbarui portofolionya melalui `PATCH /api/portfolios/:portfolioId` dan menghapusnya melalui `DELETE /api/portfolios/:portfolioId`, dengan `designer_id` pada body sebagai pemeriksaan kepemilikan. Gambar unggahan tersedia di `/uploads/portfolios/` (folder ini tidak masuk Git), dan portofolio aktif dimuat kembali melalui `/api/bootstrap` serta `GET /api/portfolios`.
 
 API menggunakan parameter SQL terikat, validasi enum, transaksi MySQL untuk pembuatan order dan revisi, serta mengubah geometri MySQL ke objek `{ lat, lng }` untuk konsumen frontend. Demo login belum merupakan autentikasi atau otorisasi; endpoint manajemen belum dilindungi autentikasi ADMIN yang sesungguhnya dan jangan diekspos ke internet.
 
